@@ -1,0 +1,22 @@
+# Mihrab bot (Quran recitation reels) on Cloudflare Workers. Deployed by .github/workflows/bot.yml, which also creates the
+# KV namespace (its id replaces KV_ID below), sets the secrets and points the Telegram webhook here.
+name = "mihrab-bot"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+[vars]
+GH_REPO = "GH_REPO_VALUE"          # owner/name, filled in by the deploy workflow
+TIMEZONE_LABEL = "Dubai"           # only for messages
+POST_HOUR_LABEL = "18:00"          # only for messages; the real time is the cron below
+
+# Daily post: 14:00 UTC = 18:00 Dubai. Change both lines together.
+[triggers]
+crons = ["0 14 * * *"]
+
+[[kv_namespaces]]
+binding = "STATE"
+id = "KV_ID"
+
+# Secrets (set by the workflow, never stored here):
+#   BOT_TOKEN, ADMIN_CHAT_ID, WEBHOOK_SECRET, INTERNAL_SECRET, GH_TOKEN

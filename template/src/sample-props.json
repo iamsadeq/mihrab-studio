@@ -1,0 +1,300 @@
+{
+ "job": "test_taha",
+ "audio": "jobs/test_taha/audio.m4a",
+ "background": "jobs/test_taha/bg.mp4",
+ "backgroundDuration": 15.018333,
+ "durationSec": 50.502,
+ "style": "C",
+ "surah": {
+  "number": 20,
+  "ar": "طه",
+  "en": "Taha"
+ },
+ "range": [
+  1,
+  6
+ ],
+ "reciter": "القارئ خالد البلوشي",
+ "handle": "@khalid_albaloushi_",
+ "confidence": 0.854,
+ "segments": [
+  {
+   "ayah": 1,
+   "line": 0,
+   "lineCount": 1,
+   "words": [
+    {
+     "t": "طه",
+     "start": 0.2,
+     "end": 2.6
+    }
+   ],
+   "number": "١",
+   "en": "Ta. Ha.",
+   "tafsir": "(طه) سبق الكلام على الحروف المقطَّعة في أول سورة البقرة.",
+   "start": 0.05,
+   "minConf": 0.931,
+   "end": 2.45
+  },
+  {
+   "ayah": 2,
+   "line": 0,
+   "lineCount": 2,
+   "words": [
+    {
+     "t": "مَآ",
+     "start": 2.6,
+     "end": 5.48
+    },
+    {
+     "t": "أَنزَلۡنَا",
+     "start": 5.48,
+     "end": 7.92
+    },
+    {
+     "t": "عَلَيۡكَ",
+     "start": 7.92,
+     "end": 8.84
+    }
+   ],
+   "number": "",
+   "en": "We have not revealed unto thee (Muhammad) this Qur'an that thou shouldst be distressed,",
+   "tafsir": "ما أنزلنا عليك - أيها الرسول - القرآن; لتشقى بما لا طاقة لك به من العمل.",
+   "start": 2.45,
+   "minConf": 0.744,
+   "end": 8.69
+  },
+  {
+   "ayah": 2,
+   "line": 1,
+   "lineCount": 2,
+   "words": [
+    {
+     "t": "ٱلۡقُرۡءَانَ",
+     "start": 8.84,
+     "end": 10.36
+    },
+    {
+     "t": "لِتَشۡقَىٰٓ",
+     "start": 10.36,
+     "end": 13.16
+    }
+   ],
+   "number": "٢",
+   "en": "We have not revealed unto thee (Muhammad) this Qur'an that thou shouldst be distressed,",
+   "tafsir": "ما أنزلنا عليك - أيها الرسول - القرآن; لتشقى بما لا طاقة لك به من العمل.",
+   "start": 8.69,
+   "minConf": 0.601,
+   "end": 13.01
+  },
+  {
+   "ayah": 3,
+   "line": 0,
+   "lineCount": 1,
+   "words": [
+    {
+     "t": "إِلَّا",
+     "start": 13.16,
+     "end": 14.12
+    },
+    {
+     "t": "تَذۡكِرَةٗ",
+     "start": 14.12,
+     "end": 15.64
+    },
+    {
+     "t": "لِّمَن",
+     "start": 15.64,
+     "end": 18.24
+    },
+    {
+     "t": "يَخۡشَىٰ",
+     "start": 18.24,
+     "end": 21.0
+    }
+   ],
+   "number": "٣",
+   "en": "But as a reminder unto him who feareth,",
+   "tafsir": "لكن أنزلناه موعظة; ليتذكر به مَن يخاف عقاب الله، فيتقيه بأداء الفرائض واجتناب المحارم.",
+   "start": 13.01,
+   "minConf": 0.587,
+   "end": 20.85
+  },
+  {
+   "ayah": 4,
+   "line": 0,
+   "lineCount": 2,
+   "words": [
+    {
+     "t": "تَنزِيلٗا",
+     "start": 21.0,
+     "end": 25.12
+    },
+    {
+     "t": "مِّمَّنۡ",
+     "start": 25.12,
+     "end": 26.64
+    },
+    {
+     "t": "خَلَقَ",
+     "start": 26.64,
+     "end": 27.4
+    },
+    {
+     "t": "ٱلۡأَرۡضَ",
+     "start": 27.4,
+     "end": 28.44
+    }
+   ],
+   "number": "",
+   "en": "A revelation from Him Who created the earth and the high heavens,",
+   "tafsir": "هذا القرآن تنزيل من الله الذي خلق الأرض والسموات العلى.",
+   "start": 20.85,
+   "minConf": 0.701,
+   "end": 28.29
+  },
+  {
+   "ayah": 4,
+   "line": 1,
+   "lineCount": 2,
+   "words": [
+    {
+     "t": "وَٱلسَّمَٰوَٰتِ",
+     "start": 28.44,
+     "end": 30.44
+    },
+    {
+     "t": "ٱلۡعُلَى",
+     "start": 30.44,
+     "end": 33.04
+    }
+   ],
+   "number": "٤",
+   "en": "A revelation from Him Who created the earth and the high heavens,",
+   "tafsir": "هذا القرآن تنزيل من الله الذي خلق الأرض والسموات العلى.",
+   "start": 28.29,
+   "minConf": 0.497,
+   "end": 32.89
+  },
+  {
+   "ayah": 5,
+   "line": 0,
+   "lineCount": 1,
+   "words": [
+    {
+     "t": "ٱلرَّحۡمَٰنُ",
+     "start": 33.04,
+     "end": 34.6
+    },
+    {
+     "t": "عَلَى",
+     "start": 34.6,
+     "end": 35.08
+    },
+    {
+     "t": "ٱلۡعَرۡشِ",
+     "start": 35.08,
+     "end": 36.16
+    },
+    {
+     "t": "ٱسۡتَوَىٰ",
+     "start": 36.16,
+     "end": 38.68
+    }
+   ],
+   "number": "٥",
+   "en": "The Beneficent One, Who is established on the Throne.",
+   "tafsir": "الرحمن على العرش استوى أي: علا وارتفع، استواء يليق بجلاله وعظمته.",
+   "start": 32.89,
+   "minConf": 0.601,
+   "end": 38.53
+  },
+  {
+   "ayah": 6,
+   "line": 0,
+   "lineCount": 2,
+   "words": [
+    {
+     "t": "لَهُۥ",
+     "start": 38.68,
+     "end": 39.44
+    },
+    {
+     "t": "مَا",
+     "start": 39.44,
+     "end": 39.96
+    },
+    {
+     "t": "فِي",
+     "start": 39.96,
+     "end": 40.24
+    },
+    {
+     "t": "ٱلسَّمَٰوَٰتِ",
+     "start": 40.24,
+     "end": 42.04
+    },
+    {
+     "t": "وَمَا",
+     "start": 42.04,
+     "end": 42.8
+    },
+    {
+     "t": "فِي",
+     "start": 42.8,
+     "end": 43.08
+    },
+    {
+     "t": "ٱلۡأَرۡضِ",
+     "start": 43.08,
+     "end": 44.12
+    }
+   ],
+   "number": "",
+   "en": "Unto Him belongeth whatsoever is in the heavens and whatsoever is in the earth, and whatsoever is between them, and whatsoever is beneath the sod.",
+   "tafsir": "له ما في السموات وما في الأرض وما بينهما وما تحت الأرض، خَلْقًا ومُلْكًا وتدبيرًا.",
+   "start": 38.53,
+   "minConf": 0.659,
+   "end": 43.97
+  },
+  {
+   "ayah": 6,
+   "line": 1,
+   "lineCount": 2,
+   "words": [
+    {
+     "t": "وَمَا",
+     "start": 44.12,
+     "end": 44.84
+    },
+    {
+     "t": "بَيۡنَهُمَا",
+     "start": 44.84,
+     "end": 46.44
+    },
+    {
+     "t": "وَمَا",
+     "start": 46.44,
+     "end": 47.28
+    },
+    {
+     "t": "تَحۡتَ",
+     "start": 47.28,
+     "end": 48.04
+    },
+    {
+     "t": "ٱلثَّرَىٰ",
+     "start": 48.04,
+     "end": 50.52
+    }
+   ],
+   "number": "٦",
+   "en": "Unto Him belongeth whatsoever is in the heavens and whatsoever is in the earth, and whatsoever is between them, and whatsoever is beneath the sod.",
+   "tafsir": "له ما في السموات وما في الأرض وما بينهما وما تحت الأرض، خَلْقًا ومُلْكًا وتدبيرًا.",
+   "start": 43.97,
+   "minConf": 0.807,
+   "end": 50.502
+  }
+ ],
+ "credits": "Text: King Fahd Complex (QPC Hafs) via Quran.com · English: Pickthall · Tafsir: al-Muyassar"
+}

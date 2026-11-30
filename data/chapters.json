@@ -1,0 +1,686 @@
+{
+"1": {
+"ar": "الفاتحة",
+"en": "Al-Fatihah",
+"ayahs": 7,
+"basmala": false
+},
+"2": {
+"ar": "البقرة",
+"en": "Al-Baqarah",
+"ayahs": 286,
+"basmala": true
+},
+"3": {
+"ar": "آل عمران",
+"en": "Ali 'Imran",
+"ayahs": 200,
+"basmala": true
+},
+"4": {
+"ar": "النساء",
+"en": "An-Nisa",
+"ayahs": 176,
+"basmala": true
+},
+"5": {
+"ar": "المائدة",
+"en": "Al-Ma'idah",
+"ayahs": 120,
+"basmala": true
+},
+"6": {
+"ar": "الأنعام",
+"en": "Al-An'am",
+"ayahs": 165,
+"basmala": true
+},
+"7": {
+"ar": "الأعراف",
+"en": "Al-A'raf",
+"ayahs": 206,
+"basmala": true
+},
+"8": {
+"ar": "الأنفال",
+"en": "Al-Anfal",
+"ayahs": 75,
+"basmala": true
+},
+"9": {
+"ar": "التوبة",
+"en": "At-Tawbah",
+"ayahs": 129,
+"basmala": false
+},
+"10": {
+"ar": "يونس",
+"en": "Yunus",
+"ayahs": 109,
+"basmala": true
+},
+"11": {
+"ar": "هود",
+"en": "Hud",
+"ayahs": 123,
+"basmala": true
+},
+"12": {
+"ar": "يوسف",
+"en": "Yusuf",
+"ayahs": 111,
+"basmala": true
+},
+"13": {
+"ar": "الرعد",
+"en": "Ar-Ra'd",
+"ayahs": 43,
+"basmala": true
+},
+"14": {
+"ar": "ابراهيم",
+"en": "Ibrahim",
+"ayahs": 52,
+"basmala": true
+},
+"15": {
+"ar": "الحجر",
+"en": "Al-Hijr",
+"ayahs": 99,
+"basmala": true
+},
+"16": {
+"ar": "النحل",
+"en": "An-Nahl",
+"ayahs": 128,
+"basmala": true
+},
+"17": {
+"ar": "الإسراء",
+"en": "Al-Isra",
+"ayahs": 111,
+"basmala": true
+},
+"18": {
+"ar": "الكهف",
+"en": "Al-Kahf",
+"ayahs": 110,
+"basmala": true
+},
+"19": {
+"ar": "مريم",
+"en": "Maryam",
+"ayahs": 98,
+"basmala": true
+},
+"20": {
+"ar": "طه",
+"en": "Taha",
+"ayahs": 135,
+"basmala": true
+},
+"21": {
+"ar": "الأنبياء",
+"en": "Al-Anbya",
+"ayahs": 112,
+"basmala": true
+},
+"22": {
+"ar": "الحج",
+"en": "Al-Hajj",
+"ayahs": 78,
+"basmala": true
+},
+"23": {
+"ar": "المؤمنون",
+"en": "Al-Mu'minun",
+"ayahs": 118,
+"basmala": true
+},
+"24": {
+"ar": "النور",
+"en": "An-Nur",
+"ayahs": 64,
+"basmala": true
+},
+"25": {
+"ar": "الفرقان",
+"en": "Al-Furqan",
+"ayahs": 77,
+"basmala": true
+},
+"26": {
+"ar": "الشعراء",
+"en": "Ash-Shu'ara",
+"ayahs": 227,
+"basmala": true
+},
+"27": {
+"ar": "النمل",
+"en": "An-Naml",
+"ayahs": 93,
+"basmala": true
+},
+"28": {
+"ar": "القصص",
+"en": "Al-Qasas",
+"ayahs": 88,
+"basmala": true
+},
+"29": {
+"ar": "العنكبوت",
+"en": "Al-'Ankabut",
+"ayahs": 69,
+"basmala": true
+},
+"30": {
+"ar": "الروم",
+"en": "Ar-Rum",
+"ayahs": 60,
+"basmala": true
+},
+"31": {
+"ar": "لقمان",
+"en": "Luqman",
+"ayahs": 34,
+"basmala": true
+},
+"32": {
+"ar": "السجدة",
+"en": "As-Sajdah",
+"ayahs": 30,
+"basmala": true
+},
+"33": {
+"ar": "الأحزاب",
+"en": "Al-Ahzab",
+"ayahs": 73,
+"basmala": true
+},
+"34": {
+"ar": "سبإ",
+"en": "Saba",
+"ayahs": 54,
+"basmala": true
+},
+"35": {
+"ar": "فاطر",
+"en": "Fatir",
+"ayahs": 45,
+"basmala": true
+},
+"36": {
+"ar": "يس",
+"en": "Ya-Sin",
+"ayahs": 83,
+"basmala": true
+},
+"37": {
+"ar": "الصافات",
+"en": "As-Saffat",
+"ayahs": 182,
+"basmala": true
+},
+"38": {
+"ar": "ص",
+"en": "Sad",
+"ayahs": 88,
+"basmala": true
+},
+"39": {
+"ar": "الزمر",
+"en": "Az-Zumar",
+"ayahs": 75,
+"basmala": true
+},
+"40": {
+"ar": "غافر",
+"en": "Ghafir",
+"ayahs": 85,
+"basmala": true
+},
+"41": {
+"ar": "فصلت",
+"en": "Fussilat",
+"ayahs": 54,
+"basmala": true
+},
+"42": {
+"ar": "الشورى",
+"en": "Ash-Shuraa",
+"ayahs": 53,
+"basmala": true
+},
+"43": {
+"ar": "الزخرف",
+"en": "Az-Zukhruf",
+"ayahs": 89,
+"basmala": true
+},
+"44": {
+"ar": "الدخان",
+"en": "Ad-Dukhan",
+"ayahs": 59,
+"basmala": true
+},
+"45": {
+"ar": "الجاثية",
+"en": "Al-Jathiyah",
+"ayahs": 37,
+"basmala": true
+},
+"46": {
+"ar": "الأحقاف",
+"en": "Al-Ahqaf",
+"ayahs": 35,
+"basmala": true
+},
+"47": {
+"ar": "محمد",
+"en": "Muhammad",
+"ayahs": 38,
+"basmala": true
+},
+"48": {
+"ar": "الفتح",
+"en": "Al-Fath",
+"ayahs": 29,
+"basmala": true
+},
+"49": {
+"ar": "الحجرات",
+"en": "Al-Hujurat",
+"ayahs": 18,
+"basmala": true
+},
+"50": {
+"ar": "ق",
+"en": "Qaf",
+"ayahs": 45,
+"basmala": true
+},
+"51": {
+"ar": "الذاريات",
+"en": "Adh-Dhariyat",
+"ayahs": 60,
+"basmala": true
+},
+"52": {
+"ar": "الطور",
+"en": "At-Tur",
+"ayahs": 49,
+"basmala": true
+},
+"53": {
+"ar": "النجم",
+"en": "An-Najm",
+"ayahs": 62,
+"basmala": true
+},
+"54": {
+"ar": "القمر",
+"en": "Al-Qamar",
+"ayahs": 55,
+"basmala": true
+},
+"55": {
+"ar": "الرحمن",
+"en": "Ar-Rahman",
+"ayahs": 78,
+"basmala": true
+},
+"56": {
+"ar": "الواقعة",
+"en": "Al-Waqi'ah",
+"ayahs": 96,
+"basmala": true
+},
+"57": {
+"ar": "الحديد",
+"en": "Al-Hadid",
+"ayahs": 29,
+"basmala": true
+},
+"58": {
+"ar": "المجادلة",
+"en": "Al-Mujadila",
+"ayahs": 22,
+"basmala": true
+},
+"59": {
+"ar": "الحشر",
+"en": "Al-Hashr",
+"ayahs": 24,
+"basmala": true
+},
+"60": {
+"ar": "الممتحنة",
+"en": "Al-Mumtahanah",
+"ayahs": 13,
+"basmala": true
+},
+"61": {
+"ar": "الصف",
+"en": "As-Saf",
+"ayahs": 14,
+"basmala": true
+},
+"62": {
+"ar": "الجمعة",
+"en": "Al-Jumu'ah",
+"ayahs": 11,
+"basmala": true
+},
+"63": {
+"ar": "المنافقون",
+"en": "Al-Munafiqun",
+"ayahs": 11,
+"basmala": true
+},
+"64": {
+"ar": "التغابن",
+"en": "At-Taghabun",
+"ayahs": 18,
+"basmala": true
+},
+"65": {
+"ar": "الطلاق",
+"en": "At-Talaq",
+"ayahs": 12,
+"basmala": true
+},
+"66": {
+"ar": "التحريم",
+"en": "At-Tahrim",
+"ayahs": 12,
+"basmala": true
+},
+"67": {
+"ar": "الملك",
+"en": "Al-Mulk",
+"ayahs": 30,
+"basmala": true
+},
+"68": {
+"ar": "القلم",
+"en": "Al-Qalam",
+"ayahs": 52,
+"basmala": true
+},
+"69": {
+"ar": "الحاقة",
+"en": "Al-Haqqah",
+"ayahs": 52,
+"basmala": true
+},
+"70": {
+"ar": "المعارج",
+"en": "Al-Ma'arij",
+"ayahs": 44,
+"basmala": true
+},
+"71": {
+"ar": "نوح",
+"en": "Nuh",
+"ayahs": 28,
+"basmala": true
+},
+"72": {
+"ar": "الجن",
+"en": "Al-Jinn",
+"ayahs": 28,
+"basmala": true
+},
+"73": {
+"ar": "المزمل",
+"en": "Al-Muzzammil",
+"ayahs": 20,
+"basmala": true
+},
+"74": {
+"ar": "المدثر",
+"en": "Al-Muddaththir",
+"ayahs": 56,
+"basmala": true
+},
+"75": {
+"ar": "القيامة",
+"en": "Al-Qiyamah",
+"ayahs": 40,
+"basmala": true
+},
+"76": {
+"ar": "الانسان",
+"en": "Al-Insan",
+"ayahs": 31,
+"basmala": true
+},
+"77": {
+"ar": "المرسلات",
+"en": "Al-Mursalat",
+"ayahs": 50,
+"basmala": true
+},
+"78": {
+"ar": "النبإ",
+"en": "An-Naba",
+"ayahs": 40,
+"basmala": true
+},
+"79": {
+"ar": "النازعات",
+"en": "An-Nazi'at",
+"ayahs": 46,
+"basmala": true
+},
+"80": {
+"ar": "عبس",
+"en": "'Abasa",
+"ayahs": 42,
+"basmala": true
+},
+"81": {
+"ar": "التكوير",
+"en": "At-Takwir",
+"ayahs": 29,
+"basmala": true
+},
+"82": {
+"ar": "الإنفطار",
+"en": "Al-Infitar",
+"ayahs": 19,
+"basmala": true
+},
+"83": {
+"ar": "المطففين",
+"en": "Al-Mutaffifin",
+"ayahs": 36,
+"basmala": true
+},
+"84": {
+"ar": "الإنشقاق",
+"en": "Al-Inshiqaq",
+"ayahs": 25,
+"basmala": true
+},
+"85": {
+"ar": "البروج",
+"en": "Al-Buruj",
+"ayahs": 22,
+"basmala": true
+},
+"86": {
+"ar": "الطارق",
+"en": "At-Tariq",
+"ayahs": 17,
+"basmala": true
+},
+"87": {
+"ar": "الأعلى",
+"en": "Al-A'la",
+"ayahs": 19,
+"basmala": true
+},
+"88": {
+"ar": "الغاشية",
+"en": "Al-Ghashiyah",
+"ayahs": 26,
+"basmala": true
+},
+"89": {
+"ar": "الفجر",
+"en": "Al-Fajr",
+"ayahs": 30,
+"basmala": true
+},
+"90": {
+"ar": "البلد",
+"en": "Al-Balad",
+"ayahs": 20,
+"basmala": true
+},
+"91": {
+"ar": "الشمس",
+"en": "Ash-Shams",
+"ayahs": 15,
+"basmala": true
+},
+"92": {
+"ar": "الليل",
+"en": "Al-Layl",
+"ayahs": 21,
+"basmala": true
+},
+"93": {
+"ar": "الضحى",
+"en": "Ad-Duhaa",
+"ayahs": 11,
+"basmala": true
+},
+"94": {
+"ar": "الشرح",
+"en": "Ash-Sharh",
+"ayahs": 8,
+"basmala": true
+},
+"95": {
+"ar": "التين",
+"en": "At-Tin",
+"ayahs": 8,
+"basmala": true
+},
+"96": {
+"ar": "العلق",
+"en": "Al-'Alaq",
+"ayahs": 19,
+"basmala": true
+},
+"97": {
+"ar": "القدر",
+"en": "Al-Qadr",
+"ayahs": 5,
+"basmala": true
+},
+"98": {
+"ar": "البينة",
+"en": "Al-Bayyinah",
+"ayahs": 8,
+"basmala": true
+},
+"99": {
+"ar": "الزلزلة",
+"en": "Az-Zalzalah",
+"ayahs": 8,
+"basmala": true
+},
+"100": {
+"ar": "العاديات",
+"en": "Al-'Adiyat",
+"ayahs": 11,
+"basmala": true
+},
+"101": {
+"ar": "القارعة",
+"en": "Al-Qari'ah",
+"ayahs": 11,
+"basmala": true
+},
+"102": {
+"ar": "التكاثر",
+"en": "At-Takathur",
+"ayahs": 8,
+"basmala": true
+},
+"103": {
+"ar": "العصر",
+"en": "Al-'Asr",
+"ayahs": 3,
+"basmala": true
+},
+"104": {
+"ar": "الهمزة",
+"en": "Al-Humazah",
+"ayahs": 9,
+"basmala": true
+},
+"105": {
+"ar": "الفيل",
+"en": "Al-Fil",
+"ayahs": 5,
+"basmala": true
+},
+"106": {
+"ar": "قريش",
+"en": "Quraysh",
+"ayahs": 4,
+"basmala": true
+},
+"107": {
+"ar": "الماعون",
+"en": "Al-Ma'un",
+"ayahs": 7,
+"basmala": true
+},
+"108": {
+"ar": "الكوثر",
+"en": "Al-Kawthar",
+"ayahs": 3,
+"basmala": true
+},
+"109": {
+"ar": "الكافرون",
+"en": "Al-Kafirun",
+"ayahs": 6,
+"basmala": true
+},
+"110": {
+"ar": "النصر",
+"en": "An-Nasr",
+"ayahs": 3,
+"basmala": true
+},
+"111": {
+"ar": "المسد",
+"en": "Al-Masad",
+"ayahs": 5,
+"basmala": true
+},
+"112": {
+"ar": "الإخلاص",
+"en": "Al-Ikhlas",
+"ayahs": 4,
+"basmala": true
+},
+"113": {
+"ar": "الفلق",
+"en": "Al-Falaq",
+"ayahs": 5,
+"basmala": true
+},
+"114": {
+"ar": "الناس",
+"en": "An-Nas",
+"ayahs": 6,
+"basmala": true
+}
+}

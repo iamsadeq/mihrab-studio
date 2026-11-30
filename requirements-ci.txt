@@ -1,0 +1,7 @@
+# GitHub Actions render/publish jobs
+quran-word-align @ git+https://github.com/voltarostudio/quran-word-align@5f9c6166b883957637508544964c0e0abb934bad
+numpy
+onnxruntime
+kaldi-native-fbank
+requests
+telethon

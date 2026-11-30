@@ -1,0 +1,180 @@
+"""Turn an aligned recitation into the props JSON the Remotion template renders.
+
+    python qrm/build_props.py AUDIO BACKGROUND JOB_ID [--style C] [--surah N]
+
+1. identify + align the audio (qrm/identify.py), unless --surah is given (then align that surah)
+2. take each ayah's display text from data/quran.json (KFGQPC text_qpc_hafs, never typed)
+3. split long ayahs into lines on word boundaries, timed by the word timings
+4. walk the words in the order heard (repeats included) and emit one segment per line shown
+5. copy audio + background into template/public/jobs/JOB_ID/ and write props.json there
+"""
+from __future__ import annotations
+import argparse, json, re, shutil, subprocess, sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "qrm"))
+from identify import identify  # noqa: E402
+from build_quran_db import canon  # noqa: E402
+
+DB = json.loads((ROOT / "data" / "quran.json").read_text(encoding="utf-8"))
+CHAPTERS = json.loads((ROOT / "data" / "chapters.json").read_text(encoding="utf-8"))
+MAX_LINE_LETTERS = 22      # base letters per line (diacritics not counted); fits ~900 px at 88 px
+LEAD_S = 0.15              # show a line this much before its first word is heard
+AR_DIGITS = "٠١٢٣٤٥٦٧٨٩"
+
+
+def letters(word: str) -> int:
+    return sum(1 for c in word if "ء" <= c <= "ي" or c in "ٱی")
+
+
+def display_words(key: str) -> tuple[list[str], str]:
+    """The ayah's words (the ۞ sign kept on the word after it) and its number in Arabic digits."""
+    parts = DB[key]["qpc"].replace(" ", " ").split()
+    number = parts.pop() if re.fullmatch(f"[{AR_DIGITS}]+", parts[-1]) else ""
+    words: list[str] = []
+    for p in parts:
+        if words and words[-1] == "۞":
+            words[-1] = "۞ " + p
+        else:
+            words.append(p)
+    return words, number
+
+
+def split_lines(words: list[str]) -> list[tuple[int, int]]:
+    """Word index ranges [i, j) of lines, balanced so no line exceeds MAX_LINE_LETTERS when possible."""
+    total = sum(letters(w) for w in words)
+    n_lines = max(1, -(-total // MAX_LINE_LETTERS))
+    target = total / n_lines
+    lines, start, acc = [], 0, 0
+    for i, w in enumerate(words):
+        acc += letters(w)
+        remaining_lines = n_lines - len(lines) - 1
+        if remaining_lines > 0 and acc >= target * 0.92 and i + 1 < len(words):
+            lines.append((start, i + 1))
+            start, acc = i + 1, 0
+    lines.append((start, len(words)))
+    return lines
+
+
+def build_segments(surah: int, result: dict[int, list], duration_s: float) -> list[dict]:
+    """One segment per line shown, in the order heard. A repeated passage shows its line again."""
+    occ = []  # (ayah, word_index0, start_s, end_s, conf)
+    for ayah in sorted(result):
+        for w, st, en, cf in result[ayah]:
+            occ.append((ayah, w - 1, st / 1000, en / 1000, cf))
+    occ.sort(key=lambda o: o[2])
+
+    layout: dict[int, dict] = {}
+    for ayah in sorted(result):
+        key = f"{surah}:{ayah}"
+        words, number = display_words(key)
+        n_aligned = max(w for w, *_ in result[ayah])
+        if n_aligned != len(words):
+            # 27:20 / 36:22: QPC writes مالي as one word, the aligner as two. Map aligned index onto display index.
+            scale = len(words) / n_aligned
+        else:
+            scale = 1.0
+        layout[ayah] = {"words": words, "number": number, "lines": split_lines(words), "scale": scale,
+                        "en": DB[key]["en"], "tafsir": DB[key]["tafsir"], "tafsir_of": DB[key].get("tafsir_of")}
+
+    def line_of(ayah: int, wi: int) -> int:
+        lay = layout[ayah]
+        wi = min(len(lay["words"]) - 1, int(wi * lay["scale"]))
+        return next(k for k, (i, j) in enumerate(lay["lines"]) if i <= wi < j)
+
+    segs: list[dict] = []
+    for ayah, wi, st, en, cf in occ:
+        li = line_of(ayah, wi)
+        lay = layout[ayah]
+        i, j = lay["lines"][li]
+        dwi = min(len(lay["words"]) - 1, int(wi * lay["scale"]))
+        if not segs or (segs[-1]["ayah"], segs[-1]["line"]) != (ayah, li) or dwi < segs[-1]["_last"]:
+            segs.append({"ayah": ayah, "line": li, "lineCount": len(lay["lines"]),
+                         "words": [{"t": t, "start": None, "end": None} for t in lay["words"][i:j]],
+                         "number": lay["number"] if j == len(lay["words"]) else "",
+                         "en": lay["en"], "tafsir": lay["tafsir"], "start": st, "_first": dwi, "_last": dwi,
+                         "minConf": cf})
+        seg = segs[-1]
+        k = dwi - i
+        if seg["words"][k]["start"] is None:
+            seg["words"][k]["start"] = round(st, 3)
+        seg["words"][k]["end"] = round(en, 3)
+        seg["_last"] = dwi
+        seg["minConf"] = min(seg["minConf"], cf)
+
+    for n, seg in enumerate(segs):
+        seg["start"] = round(max(0.0, seg["start"] - LEAD_S), 3)
+        seg["end"] = round(segs[n + 1]["start"] - LEAD_S if n + 1 < len(segs) else duration_s, 3)
+        prev = seg["start"]
+        for w in seg["words"]:                      # words never heard (skipped): light up with the previous
+            if w["start"] is None:
+                w["start"] = w["end"] = prev
+            prev = w["end"]
+        seg["minConf"] = round(seg["minConf"], 3)
+        del seg["_first"], seg["_last"]
+    return segs
+
+
+def probe_duration(path: Path) -> float:
+    out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
+                         capture_output=True, text=True, check=True).stdout
+    return float(out.strip())
+
+
+def make_job(job: str, source: Path, start_s: float, end_s: float, background: Path | None, surah: int,
+             result: dict[int, list], confidence: float, style: str = "C",
+             reciter: str = "القارئ خالد البلوشي", handle: str = "@khalid_albaloushi_") -> Path:
+    """Cut the audio, copy the background, write props.json. `result` times are relative to start_s (ms)."""
+    job_dir = ROOT / "template" / "public" / "jobs" / job
+    job_dir.mkdir(parents=True, exist_ok=True)
+    audio_out = job_dir / "audio.m4a"
+    dur = end_s - start_s
+    fade_out = min(1.0, dur / 4)
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", f"{start_s:.3f}", "-t", f"{dur:.3f}", "-i", str(source), "-vn",
+                    "-af", f"afade=t=in:d=0.15,afade=t=out:st={dur - fade_out:.3f}:d={fade_out:.3f}",
+                    "-c:a", "aac", "-b:a", "192k", str(audio_out)], check=True)
+    bg_out = None
+    if background:
+        bg_out = job_dir / ("bg" + background.suffix.lower())
+        shutil.copyfile(background, bg_out)
+    duration = probe_duration(audio_out)
+    segments = build_segments(surah, result, duration)
+    ayahs = sorted(result)
+    props = {
+        "job": job,
+        "audio": f"jobs/{job}/audio.m4a",
+        "background": f"jobs/{job}/{bg_out.name}" if bg_out else None,
+        "backgroundDuration": probe_duration(bg_out) if bg_out else 0,
+        "durationSec": round(duration, 3),
+        "style": style,
+        "surah": {"number": surah, "ar": CHAPTERS[str(surah)]["ar"], "en": CHAPTERS[str(surah)]["en"]},
+        "range": [ayahs[0], ayahs[-1]],
+        "reciter": reciter,
+        "handle": handle,
+        "confidence": confidence,
+        "segments": segments,
+        "credits": "Text: King Fahd Complex (QPC Hafs) via Quran.com · English: Pickthall · Tafsir: al-Muyassar",
+    }
+    (job_dir / "props.json").write_text(json.dumps(props, ensure_ascii=False, indent=1), encoding="utf-8")
+    return job_dir / "props.json"
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("audio", type=Path)
+    ap.add_argument("background", type=Path)
+    ap.add_argument("job")
+    ap.add_argument("--style", default="C", choices=["A", "B", "C"])
+    args = ap.parse_args()
+    found = identify(args.audio)
+    if not found["best"]:
+        sys.exit(f"no recitation: {found['reason']}")
+    best = found["best"]
+    path = make_job(args.job, args.audio, 0.0, probe_duration(args.audio), args.background, best["surah"],
+                    found["result"], best["score"], args.style)
+    print(f"{args.job}: {best['surah']}:{best['ayahs_found']} -> {path}")
+
+
+if __name__ == "__main__":
+    main()

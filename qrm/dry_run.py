@@ -1,0 +1,99 @@
+"""Run the real CI render job locally with Telegram and the Worker replaced by in-memory fakes.
+
+    python qrm/dry_run.py RECORDING [--bg CLIP] [--actions new,other,newbg]
+
+Checks the whole job flow (download → identify → windows → background → props → render → preview → state)
+without any keys. Previews are copied to out/dry_run/.
+"""
+from __future__ import annotations
+import argparse, json, shutil, sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "qrm"))
+import ci  # noqa: E402
+
+STATE: dict = {"bgs": []}
+FILES: dict[tuple[int, int], Path] = {}
+OUT = ROOT / "out" / "dry_run"
+SENT: list[dict] = []
+
+
+def fake_worker(method: str, path: str, body=None):
+    parts = path.strip("/").split("/")
+    kind, key = parts[0], (parts[1] if len(parts) > 1 else None)
+    if kind == "bgs":
+        if method == "GET":
+            return STATE["bgs"]
+        STATE["bgs"] = [{**b, **body} if b["id"] == body["id"] else b for b in STATE["bgs"]]
+        return {"ok": True}
+    if kind == "queue":
+        return STATE.setdefault("queue", [])
+    k = f"{kind}:{key}"
+    if method == "GET":
+        return STATE.get(k)
+    if method == "PUT":
+        STATE[k] = body
+        return {"ok": True}
+    if method == "PATCH":
+        STATE[k] = {**STATE.get(k, {}), **body}
+        return STATE[k]
+
+
+def fake_download(chat_id, msg_id, out: Path) -> Path:
+    src = FILES[(int(chat_id), int(msg_id))]
+    dst = out.with_suffix(src.suffix)
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(src, dst)
+    return dst
+
+
+def fake_say(text, **extra):
+    print("  [bot says]", text.replace("\n", " | "), "| buttons:", extra.get("reply_markup", {}).get("inline_keyboard"))
+    return {"message_id": 0, "chat": {"id": 1}}
+
+
+def fake_send_video(path: Path, caption: str, buttons, reply_to=None, duration=0):
+    OUT.mkdir(parents=True, exist_ok=True)
+    n = len(SENT) + 1
+    dst = OUT / f"preview_{n}.mp4"
+    shutil.copyfile(path, dst)
+    SENT.append({"file": str(dst), "caption": caption, "buttons": buttons})
+    print(f"  [bot sends video] {dst.name} ({dst.stat().st_size / 1e6:.1f} MB) | {caption.replace(chr(10), ' | ')}")
+    return {"message_id": 1000 + n, "chat": {"id": 1}}
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("recording", type=Path)
+    ap.add_argument("--bg", type=Path, action="append", default=[])
+    ap.add_argument("--actions", default="new")
+    args = ap.parse_args()
+    ci.worker, ci.download, ci.say, ci.send_video = fake_worker, fake_download, fake_say, fake_send_video
+    import ci_render
+    ci_render.ci = ci
+
+    FILES[(1, 1)] = args.recording.resolve()
+    kind = "video" if args.recording.suffix.lower() in {".mp4", ".mov"} else "audio"
+    STATE["job:dry"] = {"id": "dry", "chat_id": 1, "msg_id": 1, "kind": kind, "file_name": args.recording.name,
+                        "status": "queued", "windows": None, "next_window": 0, "reels": []}
+    for i, bg in enumerate(args.bg, start=2):
+        FILES[(1, i)] = bg.resolve()
+        STATE["bgs"].append({"id": f"bg{i}", "chat_id": 1, "msg_id": i, "name": bg.name, "duration": 15, "uses": 0,
+                             "last_used": None})
+
+    for action in args.actions.split(","):
+        reel_id = STATE["job:dry"]["reels"][-1] if action == "newbg" and STATE["job:dry"]["reels"] else ""
+        print(f"\n== action: {action}")
+        sys.argv = ["ci_render", "--job-id", "dry", "--action", action, "--reel-id", reel_id]
+        ci_render.main()
+    job = STATE["job:dry"]
+    print("\njob:", json.dumps({k: job[k] for k in ("status", "surah", "score", "next_window", "reels") if k in job}))
+    for k, v in STATE.items():
+        if k.startswith("reel:"):
+            print(k, {x: v[x] for x in ("surah", "from", "to", "window_index", "bg_id", "status")}, "| yt:", v["yt_title"])
+    print("bgs:", [(b["id"], b["uses"]) for b in STATE["bgs"]])
+
+
+if __name__ == "__main__":
+    main()

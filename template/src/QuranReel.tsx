@@ -1,0 +1,286 @@
+import { Audio, Video } from "@remotion/media";
+import { loadFont } from "@remotion/fonts";
+import { fitText } from "@remotion/layout-utils";
+import { loadFont as loadInter } from "@remotion/google-fonts/Inter";
+import { loadFont as loadNaskh } from "@remotion/google-fonts/NotoNaskhArabic";
+import { loadFont as loadRuqaa } from "@remotion/google-fonts/ArefRuqaa";
+import {
+  AbsoluteFill,
+  Easing,
+  interpolate,
+  staticFile,
+  useCurrentFrame,
+  useVideoConfig,
+} from "remotion";
+import type { ReelProps, Segment } from "./types";
+
+// Quran text font: KFGQPC UthmanicHafs v18, the matched pair for text_qpc_hafs.
+loadFont({ family: "UthmanicHafs", url: staticFile("fonts/UthmanicHafs1Ver18.woff2") });
+const { fontFamily: INTER } = loadInter("normal", { weights: ["400", "500", "600"], subsets: ["latin"] });
+const { fontFamily: NASKH } = loadNaskh("normal", { weights: ["400", "500"], subsets: ["arabic"] });
+const { fontFamily: RUQAA } = loadRuqaa("normal", { weights: ["400", "700"], subsets: ["arabic"] });
+
+const GOLD = "#F1D48A";
+const EASE = Easing.bezier(0.16, 1, 0.3, 1);
+const AR_TO_EN = (s: string) => s.replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)));
+
+const fade = (t: number, start: number, end: number, inS = 0.35, outS = 0.25) =>
+  interpolate(t, [start, start + inS, end - outS, end], [0, 1, 1, 0], {
+    extrapolateLeft: "clamp",
+    extrapolateRight: "clamp",
+    easing: [EASE, Easing.linear, Easing.in(Easing.quad)],
+  });
+
+/** Consecutive segments of the same ayah, so the translation stays put while the Arabic lines change. */
+const ayahBlocks = (segs: Segment[]) => {
+  const out: { seg: Segment; start: number; end: number }[] = [];
+  for (const s of segs) {
+    const last = out[out.length - 1];
+    if (last && last.seg.ayah === s.ayah) last.end = s.end;
+    else out.push({ seg: s, start: s.start, end: s.end });
+  }
+  return out;
+};
+
+const AyahNumber: React.FC<{ n: string; size: number }> = ({ n, size }) => (
+  <span
+    style={{
+      display: "inline-flex",
+      alignItems: "center",
+      justifyContent: "center",
+      width: size * 0.78,
+      height: size * 0.78,
+      marginInline: size * 0.12,
+      borderRadius: "50%",
+      border: `${Math.max(2, size * 0.035)}px solid ${GOLD}`,
+      boxShadow: `inset 0 0 0 ${size * 0.05}px rgba(241,212,138,0.25)`,
+      fontFamily: NASKH,
+      fontSize: size * 0.34,
+      color: GOLD,
+      verticalAlign: "middle",
+      lineHeight: 1,
+      translate: `0px ${size * 0.06}px`,
+    }}
+  >
+    {n}
+  </span>
+);
+
+const AyahLine: React.FC<{ seg: Segment; t: number }> = ({ seg, t }) => {
+  const text = seg.words.map((w) => w.t).join(" ") + (seg.number ? " ۝۝" : "");
+  // measured with the loaded Quran font; 880 px leaves a safe margin inside the 960 px column
+  const fitted = fitText({ text, withinWidth: 880, fontFamily: "UthmanicHafs" }).fontSize;
+  const size = Math.round(Math.min(116, Math.max(60, fitted)));
+  const appear = fade(t, seg.start, seg.end);
+  return (
+    <div
+      dir="rtl"
+      style={{
+        opacity: appear,
+        translate: `0px ${interpolate(t, [seg.start, seg.start + 0.45], [26, 0], {
+          extrapolateLeft: "clamp",
+          extrapolateRight: "clamp",
+          easing: EASE,
+        })}px`,
+        fontFamily: "UthmanicHafs",
+        fontSize: size,
+        lineHeight: 1.9,
+        color: "white",
+        textAlign: "center",
+        textShadow: "0 4px 24px rgba(0,0,0,0.55)",
+      }}
+    >
+      {seg.words.map((w, i) => {
+        const lit = interpolate(t, [w.start - 0.05, w.start + 0.12], [0.42, 1], {
+          extrapolateLeft: "clamp",
+          extrapolateRight: "clamp",
+        });
+        const active = t >= w.start && t < w.end;
+        return (
+          <span
+            key={i}
+            style={{
+              opacity: lit,
+              textShadow: active
+                ? `0 0 28px rgba(241,212,138,0.55), 0 4px 24px rgba(0,0,0,0.55)`
+                : undefined,
+            }}
+          >
+            {w.t}
+            {i < seg.words.length - 1 ? " " : ""}
+          </span>
+        );
+      })}
+      {seg.number ? <AyahNumber n={seg.number} size={size} /> : null}
+    </div>
+  );
+};
+
+export const QuranReel: React.FC<ReelProps> = (props) => {
+  const frame = useCurrentFrame();
+  const { fps, durationInFrames } = useVideoConfig();
+  const t = frame / fps;
+  const seg = props.segments.find((s) => t >= s.start && t < s.end);
+  const block = ayahBlocks(props.segments).find((b) => t >= b.start && t < b.end);
+  const showEn = props.style !== "B";
+  const showTafsir = props.style !== "A";
+  const intro = interpolate(frame, [0, 0.8 * fps], [0, 1], {
+    extrapolateLeft: "clamp",
+    extrapolateRight: "clamp",
+    easing: EASE,
+  });
+  const outro = interpolate(frame, [durationInFrames - 0.6 * fps, durationInFrames], [1, 0], {
+    extrapolateLeft: "clamp",
+    extrapolateRight: "clamp",
+  });
+
+  return (
+    <AbsoluteFill style={{ backgroundColor: "#05070a" }}>
+      <AbsoluteFill
+        style={{
+          scale: interpolate(frame, [0, durationInFrames], [1.04, 1.14]),
+        }}
+      >
+        {props.background ? (
+          <Video
+            src={staticFile(props.background)}
+            loop
+            muted
+            style={{ width: "100%", height: "100%", objectFit: "cover" }}
+          />
+        ) : (
+          <AbsoluteFill
+            style={{
+              background: `radial-gradient(120% 80% at ${interpolate(frame, [0, durationInFrames], [30, 70])}% 35%, #1d3b4a 0%, #0c1a24 45%, #05080c 100%)`,
+            }}
+          />
+        )}
+      </AbsoluteFill>
+
+      {/* readability: darker top, centre band and bottom */}
+      <AbsoluteFill
+        style={{
+          background:
+            "linear-gradient(180deg, rgba(0,0,0,0.62) 0%, rgba(0,0,0,0.18) 22%, rgba(0,0,0,0.42) 40%, rgba(0,0,0,0.5) 55%, rgba(0,0,0,0.2) 72%, rgba(0,0,0,0.75) 100%)",
+        }}
+      />
+
+      <AbsoluteFill style={{ opacity: intro * outro }}>
+        {/* top: surah name + handle */}
+        <div style={{ position: "absolute", top: 170, width: "100%", textAlign: "center" }}>
+          <div dir="rtl" style={{ fontFamily: RUQAA, fontSize: 64, color: GOLD, lineHeight: 1.2 }}>
+            سورة {props.surah.ar}
+          </div>
+          <div
+            style={{
+              fontFamily: INTER,
+              fontWeight: 500,
+              fontSize: 26,
+              letterSpacing: 4,
+              color: "rgba(255,255,255,0.72)",
+              marginTop: 10,
+              textTransform: "uppercase",
+            }}
+          >
+            Surah {props.surah.en} · {props.range[0]}–{props.range[1]}
+          </div>
+        </div>
+
+        {/* centre: ayah line + translation */}
+        <div
+          style={{
+            position: "absolute",
+            top: 540,
+            left: 60,
+            right: 60,
+            height: 760,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "flex-start",
+          }}
+        >
+          <div style={{ minHeight: 330, display: "flex", alignItems: "center", justifyContent: "center", width: "100%" }}>
+            {seg ? <AyahLine key={`${seg.ayah}-${seg.line}-${seg.start}`} seg={seg} t={t} /> : null}
+          </div>
+          {block ? (
+            <div style={{ opacity: fade(t, block.start, block.end, 0.5, 0.3), width: "100%", textAlign: "center" }}>
+              {showEn ? (
+                <div
+                  style={{
+                    fontFamily: INTER,
+                    fontWeight: 500,
+                    fontSize: block.seg.en.length > 140 ? 34 : 40,
+                    lineHeight: 1.38,
+                    color: "rgba(255,255,255,0.93)",
+                    textShadow: "0 2px 14px rgba(0,0,0,0.7)",
+                    marginTop: 8,
+                  }}
+                >
+                  {block.seg.en}
+                  <span style={{ color: GOLD, opacity: 0.85, fontSize: "0.7em", marginLeft: 10 }}>
+                    ({AR_TO_EN(String(block.seg.ayah))})
+                  </span>
+                </div>
+              ) : null}
+              {showTafsir ? (
+                <div
+                  dir="rtl"
+                  style={{
+                    fontFamily: NASKH,
+                    fontSize: 30,
+                    lineHeight: 1.6,
+                    color: "rgba(255,255,255,0.72)",
+                    textShadow: "0 2px 12px rgba(0,0,0,0.7)",
+                    marginTop: showEn ? 22 : 8,
+                    display: "-webkit-box",
+                    WebkitLineClamp: 4,
+                    WebkitBoxOrient: "vertical",
+                    overflow: "hidden",
+                  }}
+                >
+                  {block.seg.tafsir}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+
+        {/* bottom: reciter */}
+        <div
+          style={{
+            position: "absolute",
+            top: 1290,
+            width: "100%",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 26,
+          }}
+        >
+          <div style={{ width: 90, height: 2, background: `linear-gradient(90deg, transparent, ${GOLD})` }} />
+          <div dir="rtl" style={{ fontFamily: RUQAA, fontWeight: 700, fontSize: 58, color: "white", lineHeight: 1.3 }}>
+            {props.reciter}
+          </div>
+          <div style={{ width: 90, height: 2, background: `linear-gradient(270deg, transparent, ${GOLD})` }} />
+        </div>
+        <div
+          style={{
+            position: "absolute",
+            top: 1380,
+            width: "100%",
+            textAlign: "center",
+            fontFamily: INTER,
+            fontSize: 26,
+            letterSpacing: 2,
+            color: "rgba(255,255,255,0.65)",
+          }}
+        >
+          {props.handle}
+        </div>
+      </AbsoluteFill>
+
+      <Audio src={staticFile(props.audio)} />
+    </AbsoluteFill>
+  );
+};

@@ -1,0 +1,103 @@
+"""Helpers for the GitHub Actions jobs: the Worker's internal API, the Telegram Bot API, and Telethon
+downloads (Telethon logs in with the bot token, so files up to 2 GB can be fetched; the Bot API stops at 20 MB).
+
+Environment: BOT_TOKEN, ADMIN_CHAT_ID, TELEGRAM_API_ID, TELEGRAM_API_HASH, and either WORKER_URL or
+CF_ACCOUNT_ID + CF_API_TOKEN (the URL is then looked up). INTERNAL_SECRET defaults to a value derived from
+BOT_TOKEN, the same way the deploy workflow derives it, so it never has to be stored.
+Nothing here prints tokens, chat ids or file names to the (public) Actions log.
+"""
+from __future__ import annotations
+import json, os, urllib.request
+from pathlib import Path
+
+import requests
+
+
+def env(name: str) -> str:
+    v = os.environ.get(name, "")
+    if not v:
+        raise SystemExit(f"missing secret: {name}")
+    return v
+
+
+# ── Worker internal API ──────────────────────────────────────────────
+
+WORKER_NAME = "mihrab-bot"
+_url_cache: list[str] = []
+
+
+def internal_secret() -> str:
+    import hashlib
+    return os.environ.get("INTERNAL_SECRET") or hashlib.sha256(("internal:" + env("BOT_TOKEN")).encode()).hexdigest()[:48]
+
+
+def worker_url() -> str:
+    if os.environ.get("WORKER_URL"):
+        return os.environ["WORKER_URL"].rstrip("/")
+    if not _url_cache:
+        r = requests.get(f"https://api.cloudflare.com/client/v4/accounts/{env('CF_ACCOUNT_ID')}/workers/subdomain",
+                         headers={"Authorization": f"Bearer {env('CF_API_TOKEN')}"}, timeout=30)
+        r.raise_for_status()
+        _url_cache.append(f"https://{WORKER_NAME}.{r.json()['result']['subdomain']}.workers.dev")
+    return _url_cache[0]
+
+
+def worker(method: str, path: str, body: dict | list | None = None):
+    r = requests.request(method, worker_url() + "/internal/" + path.lstrip("/"),
+                         headers={"X-Internal-Secret": internal_secret()}, json=body, timeout=30)
+    if r.status_code == 404:
+        return None
+    r.raise_for_status()
+    return r.json()
+
+
+# ── Telegram Bot API ─────────────────────────────────────────────────
+
+def bot(method: str, files: dict | None = None, **params):
+    url = f"https://api.telegram.org/bot{env('BOT_TOKEN')}/{method}"
+    if files:
+        data = {k: (json.dumps(v) if isinstance(v, (dict, list)) else v) for k, v in params.items()}
+        r = requests.post(url, data=data, files=files, timeout=300)
+    else:
+        r = requests.post(url, json=params, timeout=60)
+    out = r.json()
+    if not out.get("ok"):
+        raise RuntimeError(f"telegram {method}: {out.get('description')}")
+    return out["result"]
+
+
+def say(text: str, **extra):
+    return bot("sendMessage", chat_id=env("ADMIN_CHAT_ID"), text=text, parse_mode="HTML", **extra)
+
+
+def send_video(path: Path, caption: str, buttons: list[list[dict]], reply_to: int | None = None, duration: float = 0):
+    with open(path, "rb") as f:
+        params = dict(chat_id=env("ADMIN_CHAT_ID"), caption=caption, parse_mode="HTML", supports_streaming="true",
+                      width=1080, height=1920, duration=int(duration), reply_markup={"inline_keyboard": buttons})
+        if reply_to:
+            params["reply_to_message_id"] = reply_to
+        return bot("sendVideo", files={"video": (path.name, f, "video/mp4")}, **params)
+
+
+# ── Telethon download (any size) ─────────────────────────────────────
+
+def download(chat_id: int, msg_id: int, out: Path) -> Path:
+    """Download the media of a message in the bot's chat, by message id."""
+    import asyncio
+    from telethon import TelegramClient
+    from telethon.sessions import StringSession
+
+    async def run() -> Path:
+        client = TelegramClient(StringSession(), int(env("TELEGRAM_API_ID")), env("TELEGRAM_API_HASH"))
+        await client.start(bot_token=env("BOT_TOKEN"))
+        try:
+            msg = await client.get_messages(int(chat_id), ids=int(msg_id))
+            if not msg or not msg.media:
+                raise SystemExit("the message or its media is gone")
+            out.parent.mkdir(parents=True, exist_ok=True)
+            path = await client.download_media(msg, file=str(out))
+            return Path(path)
+        finally:
+            await client.disconnect()
+
+    return asyncio.run(run())
