@@ -4,7 +4,7 @@
 
 ![A vertical reel and a horizontal YouTube frame made by Mihrab](docs/preview.jpg)
 
-Mihrab listens to any recording: a voice note, a mosque recording, or a full surah. It works out **which surah and ayahs** are being recited, times **every word**, and renders a video. On screen, the verified Uthmani text lights up word by word, with the English translation underneath. You approve each video in Telegram, and one is posted every day.
+Mihrab listens to any recording: a voice note, a mosque recording, or a full surah. It works out **which surah and ayahs** are being recited, times **every word**, and renders a video. On screen, the ayahs appear in the **exact letter shapes of the printed Madina mushaf** and light up word by word, with the English translation underneath. You approve each video in Telegram, and one is posted every day.
 
 It runs for **€0 a month**: a Cloudflare Worker for the bot, GitHub Actions for the heavy work, and Telegram to hold the files. There is no server to rent.
 
@@ -129,7 +129,8 @@ cd template && npm install && cd ..
 | `qrm/caption.py` | Instagram / YouTube captions, YouTube chapters |
 | `qrm/ci_render.py`, `qrm/ci_publish.py` | The two GitHub Actions jobs |
 | `template/` | Remotion project: `QuranReel` (9:16) and `QuranLong` (16:9) |
-| `data/quran.json` | 6,236 ayahs: QPC Hafs text, Pickthall English, al-Muyassar |
+| `data/quran.json` | 6,236 ayahs: QPC Hafs text, mushaf glyph codes + pages, Pickthall English, al-Muyassar |
+| `docs/fonts/` | The font comparison sheets the current fonts were chosen from |
 | `reports/` | Research, tests, results |
 
 ## Credits and licences
@@ -138,8 +139,8 @@ cd template && npm install && cd ..
 - **English:** Marmaduke Pickthall (1930, public domain).
 - **Tafsir:** al-Muyassar (optional style).
 - **Fonts:**
-  - KFGQPC UthmanicHafs: downloaded at render time from [quran.com](https://github.com/quran/quran.com-frontend-next), not redistributed here.
-  - Aref Ruqaa, Inter, Noto Naskh Arabic: Google Fonts (OFL).
+  - Ayah text: KFGQPC **QPC V2** mushaf page fonts (one per page), with UthmanicHafs as the fallback for the 7 ayahs whose word split differs. Both are downloaded at render time from [quran.com](https://github.com/quran/quran.com-frontend-next), only for the pages a video needs, and are not redistributed here.
+  - Translation: Crimson Pro. Labels: Inter. Reciter name: Aref Ruqaa. All Google Fonts (OFL).
 - **Rendering:** [Remotion](https://www.remotion.dev). Its licence is free for individuals and small teams.
 
 Recordings belong to their reciters. Get the reciter's permission before you post their voice.

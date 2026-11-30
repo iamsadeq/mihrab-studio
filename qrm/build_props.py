@@ -75,7 +75,10 @@ def build_segments(surah: int, result: dict[int, list], duration_s: float, max_l
             scale = len(words) / n_aligned
         else:
             scale = 1.0
+        v2 = DB[key].get("v2") or []
+        glyphs = v2 if len(v2) == len(words) else None      # 7 ayahs split words differently: keep Unicode text
         layout[ayah] = {"words": words, "number": number, "lines": split_lines(words, max_letters), "scale": scale,
+                        "glyphs": glyphs, "end": DB[key].get("v2_end") if glyphs else None,
                         "en": DB[key]["en"], "tafsir": DB[key]["tafsir"], "tafsir_of": DB[key].get("tafsir_of")}
 
     def line_of(ayah: int, wi: int) -> int:
@@ -91,8 +94,12 @@ def build_segments(surah: int, result: dict[int, list], duration_s: float, max_l
         dwi = min(len(lay["words"]) - 1, int(wi * lay["scale"]))
         if not segs or (segs[-1]["ayah"], segs[-1]["line"]) != (ayah, li) or dwi < segs[-1]["_last"]:
             segs.append({"ayah": ayah, "line": li, "lineCount": len(lay["lines"]),
-                         "words": [{"t": t, "start": None, "end": None} for t in lay["words"][i:j]],
+                         "words": [{"t": t, "start": None, "end": None,
+                                    **({"g": lay["glyphs"][i + n][0], "p": lay["glyphs"][i + n][1]} if lay["glyphs"] else {})}
+                                   for n, t in enumerate(lay["words"][i:j])],
                          "number": lay["number"] if j == len(lay["words"]) else "",
+                         **({"endGlyph": {"g": lay["end"][0], "p": lay["end"][1]}}
+                            if lay["end"] and j == len(lay["words"]) else {}),
                          "en": lay["en"], "tafsir": lay["tafsir"], "start": st, "_first": dwi, "_last": dwi,
                          "minConf": cf})
         seg = segs[-1]
@@ -114,6 +121,24 @@ def build_segments(surah: int, result: dict[int, list], duration_s: float, max_l
         seg["minConf"] = round(seg["minConf"], 3)
         del seg["_first"], seg["_last"]
     return segs
+
+
+QPC_V2_URL = ("https://raw.githubusercontent.com/quran/quran.com-frontend-next/production/public/fonts/quran/hafs/"
+              "v2/woff2/p{page}.woff2")
+
+
+def ensure_page_fonts(pages: set[int]) -> None:
+    """QPC V2 mushaf fonts: one file per page, fetched only for the pages a video uses (not stored in git)."""
+    import urllib.request
+    folder = ROOT / "template" / "public" / "fonts" / "v2"
+    folder.mkdir(parents=True, exist_ok=True)
+    for page in sorted(pages):
+        out = folder / f"p{page}.woff2"
+        if out.exists() and out.stat().st_size > 1000:
+            continue
+        req = urllib.request.Request(QPC_V2_URL.format(page=page), headers={"User-Agent": "mihrab/1.0"})
+        with urllib.request.urlopen(req, timeout=60) as r:
+            out.write_bytes(r.read())
 
 
 def probe_duration(path: Path) -> float:
@@ -141,6 +166,8 @@ def make_job(job: str, source: Path, start_s: float, end_s: float, background: P
         shutil.copyfile(background, bg_out)
     duration = probe_duration(audio_out)
     segments = build_segments(surah, result, duration, MAX_LINE_LETTERS[layout])
+    pages = {w["p"] for sg in segments for w in sg["words"] if w.get("p")} |             {sg["endGlyph"]["p"] for sg in segments if sg.get("endGlyph")}
+    ensure_page_fonts(pages)
     ayahs = sorted(result)
     props = {
         "job": job,
@@ -150,6 +177,7 @@ def make_job(job: str, source: Path, start_s: float, end_s: float, background: P
         "durationSec": round(duration, 3),
         "style": style,
         "layout": layout,
+        "qpcPages": sorted(pages),
         "surah": {"number": surah, "ar": CHAPTERS[str(surah)]["ar"], "en": CHAPTERS[str(surah)]["en"]},
         "range": [ayahs[0], ayahs[-1]],
         "reciter": reciter,

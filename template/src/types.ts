@@ -1,4 +1,4 @@
-export type Word = { t: string; start: number; end: number };
+export type Word = { t: string; start: number; end: number; g?: string; p?: number }; // g/p: QPC V2 glyph + page
 
 export type Segment = {
   ayah: number;
@@ -6,6 +6,7 @@ export type Segment = {
   lineCount: number;
   words: Word[];
   number: string; // Arabic-digit ayah number, only on the ayah's last line
+  endGlyph?: { g: string; p: number }; // QPC V2 ayah-number ornament
   en: string;
   tafsir: string;
   start: number;
@@ -20,6 +21,7 @@ export type ReelProps = {
   backgroundDuration: number;
   durationSec: number;
   style: "A" | "B" | "C"; // A English, B Arabic tafsir, C both
+  qpcPages?: number[]; // mushaf pages whose fonts this video needs
   layout?: "vertical" | "horizontal"; // 1080x1920 reel / 1920x1080 YouTube video
   surah: { number: number; ar: string; en: string };
   range: [number, number];

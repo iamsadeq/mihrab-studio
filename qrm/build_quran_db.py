@@ -78,6 +78,26 @@ def link_groups(db: dict) -> dict:
     return db
 
 
+def add_v2(db: dict) -> dict:
+    """Mushaf glyph codes for the QPC V2 page fonts: db[key]["v2"] = [[code, page], ...] for each word, and
+    db[key]["v2_end"] = [code, page] for the ayah-number ornament. One font per mushaf page (1-604)."""
+    for s in range(1, 115):
+        page = 1
+        while True:
+            d = get(f"{API}/verses/by_chapter/{s}?words=true&word_fields=code_v2,page_number&per_page=50&page={page}")
+            for v in d["verses"]:
+                words = [[w["code_v2"], w["page_number"]] for w in v["words"] if w["char_type_name"] == "word"]
+                end = [[w["code_v2"], w["page_number"]] for w in v["words"] if w["char_type_name"] == "end"]
+                db[v["verse_key"]]["v2"] = words
+                db[v["verse_key"]]["v2_end"] = end[0] if end else None
+            if not d["pagination"]["next_page"]:
+                break
+            page += 1
+        print(f"v2 surah {s}", flush=True)
+        time.sleep(0.15)
+    return db
+
+
 def words_of(qpc: str) -> list[str]:
     """Display words without the ayah-number token at the end."""
     parts = qpc.replace(" ", " ").split()
@@ -134,7 +154,10 @@ def check(db: dict) -> int:
 
 
 if __name__ == "__main__":
-    if "--check" not in sys.argv:
+    if "--v2" in sys.argv:
+        db = add_v2(json.loads(OUT.read_text(encoding="utf-8")))
+        OUT.write_text(json.dumps(db, ensure_ascii=False), encoding="utf-8")
+    elif "--check" not in sys.argv:
         OUT.parent.mkdir(parents=True, exist_ok=True)
         db = download()
         OUT.write_text(json.dumps(db, ensure_ascii=False), encoding="utf-8")

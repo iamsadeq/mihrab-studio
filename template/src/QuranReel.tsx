@@ -4,8 +4,13 @@ import { fitText } from "@remotion/layout-utils";
 import { loadFont as loadInter } from "@remotion/google-fonts/Inter";
 import { loadFont as loadNaskh } from "@remotion/google-fonts/NotoNaskhArabic";
 import { loadFont as loadRuqaa } from "@remotion/google-fonts/ArefRuqaa";
+import { loadFont as loadCrimson } from "@remotion/google-fonts/CrimsonPro";
+import { useEffect, useState } from "react";
 import {
   AbsoluteFill,
+  cancelRender,
+  continueRender,
+  delayRender,
   Easing,
   interpolate,
   staticFile,
@@ -19,6 +24,23 @@ loadFont({ family: "UthmanicHafs", url: staticFile("fonts/UthmanicHafs1Ver18.wof
 const { fontFamily: INTER } = loadInter("normal", { weights: ["400", "500", "600"], subsets: ["latin"] });
 const { fontFamily: NASKH } = loadNaskh("normal", { weights: ["400", "500"], subsets: ["arabic"] });
 const { fontFamily: RUQAA } = loadRuqaa("normal", { weights: ["400", "700"], subsets: ["arabic"] });
+const { fontFamily: CRIMSON } = loadCrimson("normal", { weights: ["500", "600"], subsets: ["latin"] });
+
+/** QPC V2 mushaf fonts: one per page; each word is a single glyph drawn in its page's font. */
+const usePageFonts = (pages: number[]) => {
+  const [ready, setReady] = useState(pages.length === 0);
+  const [handle] = useState(() => (pages.length ? delayRender("QPC page fonts") : null));
+  useEffect(() => {
+    if (!pages.length || handle === null) return;
+    Promise.all(pages.map((p) => loadFont({ family: `qpc${p}`, url: staticFile(`fonts/v2/p${p}.woff2`) })))
+      .then(() => {
+        setReady(true);
+        continueRender(handle);
+      })
+      .catch((err) => cancelRender(err));
+  }, [handle, pages]);
+  return ready;
+};
 
 const GOLD = "#F1D48A";
 
@@ -26,9 +48,9 @@ const GOLD = "#F1D48A";
 // and the column stays left of the like/comment buttons (x <= 980).
 const LAYOUTS = {
   vertical: { surahTop: 250, side: 100, centerTop: 560, centerH: 720, ayahMinH: 320, fitW: 860, maxAyah: 112,
-    en: 46, enLong: 38, reciterTop: 1290, handleTop: 1380, surahSize: 64, reciterSize: 58 },
+    en: 52, enLong: 44, reciterTop: 1290, handleTop: 1380, surahSize: 64, reciterSize: 58 },
   horizontal: { surahTop: 60, side: 220, centerTop: 210, centerH: 640, ayahMinH: 300, fitW: 1380, maxAyah: 118,
-    en: 42, enLong: 36, reciterTop: 880, handleTop: 965, surahSize: 58, reciterSize: 52 },
+    en: 48, enLong: 41, reciterTop: 880, handleTop: 965, surahSize: 58, reciterSize: 52 },
 } as const;
 type Layout = (typeof LAYOUTS)[keyof typeof LAYOUTS];
 const EASE = Easing.bezier(0.16, 1, 0.3, 1);
@@ -77,9 +99,13 @@ const AyahNumber: React.FC<{ n: string; size: number }> = ({ n, size }) => (
 );
 
 const AyahLine: React.FC<{ seg: Segment; t: number; L: Layout }> = ({ seg, t, L }) => {
-  const text = seg.words.map((w) => w.t).join(" ") + (seg.number ? " ۝۝" : "");
+  const mushaf = seg.words.every((w) => w.g && w.p);
+  const fam = (p?: number) => (mushaf && p ? `qpc${p}` : "UthmanicHafs");
+  const text = mushaf
+    ? seg.words.map((w) => w.g).join(" ") + (seg.endGlyph ? " " + seg.endGlyph.g : "")
+    : seg.words.map((w) => w.t).join(" ") + (seg.number ? " ۝۝" : "");
   // measured with the loaded Quran font, with a margin inside the column
-  const fitted = fitText({ text, withinWidth: L.fitW, fontFamily: "UthmanicHafs" }).fontSize;
+  const fitted = fitText({ text, withinWidth: L.fitW, fontFamily: fam(seg.words[0]?.p) }).fontSize;
   const size = Math.round(Math.min(L.maxAyah, Math.max(58, fitted)));
   const appear = fade(t, seg.start, seg.end);
   return (
@@ -110,18 +136,23 @@ const AyahLine: React.FC<{ seg: Segment; t: number; L: Layout }> = ({ seg, t, L 
           <span
             key={i}
             style={{
+              fontFamily: fam(w.p),
               opacity: lit,
               textShadow: active
                 ? `0 0 28px rgba(241,212,138,0.55), 0 4px 24px rgba(0,0,0,0.55)`
                 : undefined,
             }}
           >
-            {w.t}
+            {mushaf ? w.g : w.t}
             {i < seg.words.length - 1 ? " " : ""}
           </span>
         );
       })}
-      {seg.number ? <AyahNumber n={seg.number} size={size} /> : null}
+      {mushaf && seg.endGlyph ? (
+        <span style={{ fontFamily: fam(seg.endGlyph.p), color: GOLD }}> {seg.endGlyph.g}</span>
+      ) : seg.number ? (
+        <AyahNumber n={seg.number} size={size} />
+      ) : null}
     </div>
   );
 };
@@ -135,6 +166,7 @@ export const QuranReel: React.FC<ReelProps> = (props) => {
   const showEn = props.style !== "B";
   const showTafsir = props.style !== "A";
   const L = LAYOUTS[props.layout ?? "vertical"];
+  const fontsReady = usePageFonts(props.qpcPages ?? []);
   const intro = interpolate(frame, [0, 0.8 * fps], [0, 1], {
     extrapolateLeft: "clamp",
     extrapolateRight: "clamp",
@@ -213,17 +245,17 @@ export const QuranReel: React.FC<ReelProps> = (props) => {
           }}
         >
           <div style={{ minHeight: L.ayahMinH, display: "flex", alignItems: "center", justifyContent: "center", width: "100%" }}>
-            {seg ? <AyahLine key={`${seg.ayah}-${seg.line}-${seg.start}`} seg={seg} t={t} L={L} /> : null}
+            {seg && fontsReady ? <AyahLine key={`${seg.ayah}-${seg.line}-${seg.start}`} seg={seg} t={t} L={L} /> : null}
           </div>
           {block ? (
             <div style={{ opacity: fade(t, block.start, block.end, 0.5, 0.3), width: "100%", textAlign: "center" }}>
               {showEn ? (
                 <div
                   style={{
-                    fontFamily: INTER,
+                    fontFamily: CRIMSON,
                     fontWeight: 500,
                     fontSize: block.seg.en.length > 140 ? L.enLong : L.en,
-                    lineHeight: 1.38,
+                    lineHeight: 1.3,
                     color: "rgba(255,255,255,0.93)",
                     textShadow: "0 2px 14px rgba(0,0,0,0.7)",
                     marginTop: 8,
