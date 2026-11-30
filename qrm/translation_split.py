@@ -16,6 +16,11 @@ BREAK_WORDS = {"and", "but", "who", "that", "which", "when", "so", "then", "nor"
                "except", "if", "whom", "whose", "nay", "yet"}
 
 
+DANGLING = {"the", "a", "an", "of", "to", "in", "on", "by", "with", "unto", "from", "his", "her", "their", "its",
+            "our", "your", "thy", "my", "those", "these", "this", "is", "are", "was", "were", "be", "and", "when",
+            "who", "that", "which", "for", "at", "as", "not", "no", "ye", "we", "he", "they", "thou"}
+
+
 def norm(s: str) -> str:
     return re.sub(r"\s+", " ", s).strip()
 
@@ -36,11 +41,16 @@ def heuristic(en: str, shares: list[float]) -> list[str]:
         def cost(pos: int) -> float:
             before, after = text[:pos].rstrip(), text[pos + 1:]
             nxt = after.split(" ", 1)[0].lower().strip("([\"'“")
+            # natural breaks are preferred, but only as far as about half a part away from the proportional spot
+            avg = len(text) / n
             bonus = 0.0
             if before and before[-1] in ",;:.!?)”\"":
-                bonus = 0.35 * len(text)          # punctuation: strongly preferred
+                bonus = 0.8 * avg
             elif nxt in BREAK_WORDS:
-                bonus = 0.18 * len(text)
+                bonus = 0.4 * avg
+            prev_word = before.rsplit(" ", 1)[-1].lower().strip("([\"'“")
+            if prev_word in DANGLING:                 # never end a part on "the", "of", "his", "those"…
+                bonus -= 0.9 * avg
             return abs(pos - target) - bonus
 
         lo = cuts[-1] if cuts else 0

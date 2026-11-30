@@ -50,6 +50,14 @@ def fake_download(chat_id, msg_id, out: Path) -> Path:
     return dst
 
 
+def fake_send_audio(path, caption, buttons, reply_to=None, title=""):
+    OUT.mkdir(parents=True, exist_ok=True)
+    dst = OUT / Path(path).name
+    shutil.copyfile(path, dst)
+    print(f"  [bot sends audio] {dst.name} ({dst.stat().st_size / 1e6:.1f} MB) buttons={[b['text'] for r in buttons for b in r]} | {caption.replace(chr(10), ' | ')}")
+    return {"message_id": 900, "chat": {"id": 1}}
+
+
 def fake_say(text, **extra):
     print("  [bot says]", text.replace("\n", " | "), "| buttons:", extra.get("reply_markup", {}).get("inline_keyboard"))
     return {"message_id": 0, "chat": {"id": 1}}
@@ -61,7 +69,7 @@ def fake_send_video(path: Path, caption: str, buttons, reply_to=None, duration=0
     dst = OUT / f"preview_{n}.mp4"
     shutil.copyfile(path, dst)
     SENT.append({"file": str(dst), "caption": caption, "buttons": buttons})
-    print(f"  [bot sends video {width}x{height}] {dst.name} ({dst.stat().st_size / 1e6:.1f} MB) | {caption.replace(chr(10), ' | ')}")
+    print(f"  [bot sends video {width}x{height}] {dst.name} buttons={[b['text'] for r in buttons for b in r]} ({dst.stat().st_size / 1e6:.1f} MB) | {caption.replace(chr(10), ' | ')}")
     return {"message_id": 1000 + n, "chat": {"id": 1}}
 
 
@@ -71,9 +79,11 @@ def main() -> None:
     ap.add_argument("--bg", type=Path, action="append", default=[])
     ap.add_argument("--actions", default="new")
     ap.add_argument("--format", default="parts")
+    ap.add_argument("--bg-choice", default="auto", help="auto | none | a background id")
     args = ap.parse_args()
     ci.worker, ci.download, ci.say, ci.send_video = fake_worker, fake_download, fake_say, fake_send_video
     ci.send_video_big = fake_send_video
+    ci.send_audio = fake_send_audio
     import ci_render
     ci_render.ci = ci
 
@@ -87,9 +97,11 @@ def main() -> None:
                              "last_used": None})
 
     for action in args.actions.split(","):
-        reel_id = STATE["job:dry"]["reels"][-1] if action == "newbg" and STATE["job:dry"]["reels"] else ""
-        print(f"\n== action: {action}")
-        sys.argv = ["ci_render", "--job-id", "dry", "--action", action, "--reel-id", reel_id, "--format", args.format]
+        action, _, sound = action.partition(":")              # e.g. newsound:studio2
+        reel_id = STATE["job:dry"]["reels"][-1] if action in {"newbg", "newsound"} and STATE["job:dry"]["reels"] else ""
+        print(f"\n== action: {action} {sound}")
+        sys.argv = ["ci_render", "--job-id", "dry", "--action", action, "--reel-id", reel_id, "--format", args.format,
+                    "--sound", sound, "--bg", args.bg_choice]
         ci_render.main()
     job = STATE["job:dry"]
     print("\njob:", json.dumps({k: job[k] for k in ("status", "surah", "score", "next_window", "reels") if k in job}))

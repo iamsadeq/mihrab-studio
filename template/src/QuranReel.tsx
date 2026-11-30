@@ -51,6 +51,9 @@ const LAYOUTS = {
     en: 52, enLong: 44, reciterTop: 1290, handleTop: 1380, surahSize: 64, reciterSize: 58 },
   horizontal: { surahTop: 60, side: 220, centerTop: 250, centerH: 600, ayahMinH: 210, fitW: 1380, maxAyah: 118,
     en: 48, enLong: 41, reciterTop: 880, handleTop: 965, surahSize: 58, reciterSize: 52 },
+  // original footage, text in a frosted pill over the lower part (above Instagram's bottom 450 px)
+  pill: { surahTop: 0, side: 110, centerTop: 1078, centerH: 330, ayahMinH: 150, fitW: 780, maxAyah: 84,
+    en: 40, enLong: 34, reciterTop: 0, handleTop: 0, surahSize: 0, reciterSize: 0 },
 } as const;
 type Layout = (typeof LAYOUTS)[keyof typeof LAYOUTS];
 const EASE = Easing.bezier(0.16, 1, 0.3, 1);
@@ -165,7 +168,10 @@ export const QuranReel: React.FC<ReelProps> = (props) => {
   const block = ayahBlocks(props.segments).find((b) => t >= b.start && t < b.end);
   const showEn = props.style !== "B";
   const showTafsir = props.style !== "A";
-  const L = LAYOUTS[props.layout ?? "vertical"];
+  const footage = !!props.footage;
+  const textStyle = props.textStyle ?? "center";
+  const pill = footage && textStyle === "pill";
+  const L = pill ? LAYOUTS.pill : LAYOUTS[props.layout ?? "vertical"];
   const fontsReady = usePageFonts(props.qpcPages ?? []);
   const intro = interpolate(frame, [0, 0.8 * fps], [0, 1], {
     extrapolateLeft: "clamp",
@@ -181,13 +187,14 @@ export const QuranReel: React.FC<ReelProps> = (props) => {
     <AbsoluteFill style={{ backgroundColor: "#05070a" }}>
       <AbsoluteFill
         style={{
-          scale: interpolate(frame, [0, durationInFrames], [1.04, 1.14]),
+          scale: interpolate(frame, [0, durationInFrames], footage ? [1.0, 1.06] : [1.04, 1.14]),
         }}
       >
         {props.background ? (
           <Video
             src={staticFile(props.background)}
-            loop
+            loop={!footage}
+            trimBefore={footage ? Math.round((props.backgroundStart ?? 0) * fps) : undefined}
             muted
             objectFit="cover"
             style={{ width: "100%", height: "100%" }}
@@ -201,16 +208,32 @@ export const QuranReel: React.FC<ReelProps> = (props) => {
         )}
       </AbsoluteFill>
 
-      {/* readability: darker top, centre band and bottom */}
+      {/* readability: darker top, centre band and bottom (footage: keep the imam clear, darken the bottom) */}
       <AbsoluteFill
         style={{
-          background:
-            "linear-gradient(180deg, rgba(0,0,0,0.62) 0%, rgba(0,0,0,0.18) 22%, rgba(0,0,0,0.42) 40%, rgba(0,0,0,0.5) 55%, rgba(0,0,0,0.2) 72%, rgba(0,0,0,0.75) 100%)",
+          background: footage
+            ? "linear-gradient(180deg, rgba(0,0,0,0.25) 0%, rgba(0,0,0,0) 25%, rgba(0,0,0,0) 48%, rgba(0,0,0,0.55) 70%, rgba(0,0,0,0.88) 100%)"
+            : "linear-gradient(180deg, rgba(0,0,0,0.62) 0%, rgba(0,0,0,0.18) 22%, rgba(0,0,0,0.42) 40%, rgba(0,0,0,0.5) 55%, rgba(0,0,0,0.2) 72%, rgba(0,0,0,0.75) 100%)",
         }}
       />
 
+      {pill ? (
+        <div style={{
+          position: "absolute", top: 1040, left: 70, right: 70, height: 440, borderRadius: 40,
+          background: "rgba(8,10,14,0.68)", backdropFilter: "blur(18px)", opacity: intro * outro,
+          boxShadow: "0 10px 40px rgba(0,0,0,0.35)", border: "1px solid rgba(241,212,138,0.18)",
+        }} />
+      ) : null}
+
       <AbsoluteFill style={{ opacity: intro * outro }}>
+        {footage ? (
+          <div dir="rtl" style={{ position: "absolute", top: pill ? 1418 : 1290, width: "100%", textAlign: "center",
+            fontFamily: RUQAA, fontSize: 34, color: GOLD, letterSpacing: 0.5 }}>
+            سورة {props.surah.ar}{props.reciter ? ` · ${props.reciter}` : ""}
+          </div>
+        ) : null}
         {/* top: surah name + handle */}
+        {footage ? null : (
         <div style={{ position: "absolute", top: L.surahTop, width: "100%", textAlign: "center" }}>
           <div dir="rtl" style={{ fontFamily: RUQAA, fontSize: L.surahSize, color: GOLD, lineHeight: 1.2 }}>
             سورة {props.surah.ar}
@@ -229,8 +252,10 @@ export const QuranReel: React.FC<ReelProps> = (props) => {
             Surah {props.surah.en} · {props.range[0]}–{props.range[1]}
           </div>
         </div>
+        )}
 
         {/* centre: ayah line + translation */}
+        {textStyle === "none" ? null : (
         <div
           style={{
             position: "absolute",
@@ -304,8 +329,10 @@ export const QuranReel: React.FC<ReelProps> = (props) => {
             </div>
           ) : null}
         </div>
+        )}
 
-        {/* bottom: reciter */}
+        {/* bottom: reciter (footage shows the imam himself, so it gets the small credit line instead) */}
+        {footage ? null : (<>
         <div
           style={{
             position: "absolute",
@@ -337,6 +364,7 @@ export const QuranReel: React.FC<ReelProps> = (props) => {
         >
           {props.handle}
         </div>
+        </>)}
       </AbsoluteFill>
 
       <Audio src={staticFile(props.audio)} />

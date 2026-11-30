@@ -81,6 +81,16 @@ def send_video(path: Path, caption: str, buttons: list[list[dict]], reply_to: in
         return bot("sendVideo", files={"video": (path.name, f, "video/mp4")}, **params)
 
 
+def send_audio(path: Path, caption: str, buttons: list[list[dict]], reply_to: int | None = None, title: str = ""):
+    """Bot API audio upload (up to 50 MB) with inline buttons."""
+    with open(path, "rb") as f:
+        params = dict(chat_id=env("ADMIN_CHAT_ID"), caption=caption, parse_mode="HTML", title=title,
+                      reply_markup={"inline_keyboard": buttons})
+        if reply_to:
+            params["reply_to_message_id"] = reply_to
+        return bot("sendAudio", files={"audio": (path.name, f, "audio/mp4")}, **params)
+
+
 def send_video_big(path: Path, caption: str, buttons: list[list[dict]], reply_to: int | None = None,
                    duration: float = 0, width: int = 1920, height: int = 1080):
     """Telethon upload (up to 2 GB) with the same inline buttons. Returns a Bot-API-shaped dict."""

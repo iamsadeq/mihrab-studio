@@ -10,7 +10,9 @@ on:
       job_id: { description: "job id", required: true }
       action: { description: "new | other | newbg", default: "new" }
       reel_id: { description: "reel id (newbg only)", default: "" }
-      format: { description: "parts | vertical_full | long", default: "parts" }
+      format: { description: "parts | vertical_full | long | footage", default: "parts" }
+      sound: { description: "studio | studio2 | original (empty = /settings)", default: "" }
+      bg: { description: "auto | none | background id", default: "auto" }
 
 # No concurrency group: GitHub keeps only one waiting run per group and cancels the rest,
 # so recordings sent close together would be dropped. Each run works on its own job/reel.
@@ -32,6 +34,8 @@ jobs:
       ACTION: ${{ github.event.client_payload.action || inputs.action }}
       REEL_ID: ${{ github.event.client_payload.reel_id || inputs.reel_id }}
       FORMAT: ${{ github.event.client_payload.format || inputs.format }}
+      SOUND: ${{ github.event.client_payload.sound || inputs.sound }}
+      BG: ${{ github.event.client_payload.bg || inputs.bg || 'auto' }}
       FROM_AYAH: ${{ github.event.client_payload.from || 0 }}
       TO_AYAH: ${{ github.event.client_payload.to || 0 }}
       PYTHONIOENCODING: utf-8
@@ -69,4 +73,4 @@ jobs:
           key: quran-asr-tiny-int8-58de6db0
 
       - name: Render
-        run: python qrm/ci_render.py --job-id "$JOB_ID" --action "$ACTION" --reel-id "$REEL_ID" --format "$FORMAT" --from "$FROM_AYAH" --to "$TO_AYAH"
+        run: python qrm/ci_render.py --job-id "$JOB_ID" --action "$ACTION" --reel-id "$REEL_ID" --format "$FORMAT" --sound "$SOUND" --bg "$BG" --from "$FROM_AYAH" --to "$TO_AYAH"

@@ -155,7 +155,7 @@ def probe_duration(path: Path) -> float:
 def make_job(job: str, source: Path, start_s: float, end_s: float, background: Path | None, surah: int,
              result: dict[int, list], confidence: float, style: str = "C",
              reciter: str = "القارئ خالد البلوشي", handle: str = "@khalid_albaloushi_",
-             layout: str = "vertical") -> Path:
+             layout: str = "vertical", footage: Path | None = None, text_style: str = "center") -> Path:
     """Cut the audio, copy the background, write props.json. `result` times are relative to start_s (ms)."""
     job_dir = ROOT / "template" / "public" / "jobs" / job
     job_dir.mkdir(parents=True, exist_ok=True)
@@ -166,7 +166,15 @@ def make_job(job: str, source: Path, start_s: float, end_s: float, background: P
                     "-af", f"afade=t=in:d=0.15,afade=t=out:st={dur - fade_out:.3f}:d={fade_out:.3f}",
                     "-c:a", "aac", "-b:a", "192k", str(audio_out)], check=True)
     bg_out = None
-    if background:
+    if footage:
+        # the recording's own video: cut to the window, cover-crop to 9:16 (or 16:9), lift dark night footage a little
+        w, h = (1920, 1080) if layout == "horizontal" else (1080, 1920)
+        bg_out = job_dir / "bg.mp4"
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", f"{start_s:.3f}", "-t", f"{dur:.3f}", "-i", str(footage), "-an",
+                        "-vf", f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},"
+                               "eq=brightness=0.03:contrast=1.06:saturation=1.08,fps=30,format=yuv420p",
+                        "-c:v", "libx264", "-preset", "veryfast", "-crf", "19", str(bg_out)], check=True)
+    elif background:
         bg_out = job_dir / ("bg" + background.suffix.lower())
         shutil.copyfile(background, bg_out)
     duration = probe_duration(audio_out)
@@ -182,6 +190,9 @@ def make_job(job: str, source: Path, start_s: float, end_s: float, background: P
         "durationSec": round(duration, 3),
         "style": style,
         "layout": layout,
+        "footage": bool(footage),
+        "backgroundStart": 0,
+        "textStyle": text_style,
         "qpcPages": sorted(pages),
         "surah": {"number": surah, "ar": CHAPTERS[str(surah)]["ar"], "en": CHAPTERS[str(surah)]["en"]},
         "range": [ayahs[0], ayahs[-1]],

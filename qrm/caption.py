@@ -113,7 +113,7 @@ def build(surah: int, first: int, last: int, reciter_ar: str, reciter_en: str, h
         title = f"{ar_line} | {en_line}" + ("" if fmt == "long" else " #shorts")
     tags = ["quran", "quran recitation", "قرآن", "تلاوة", f"surah {ch['en'].lower()}", f"سورة {ch['ar']}",
             reciter_en.lower(), reciter_ar]
-    return {"format": fmt, "ig_caption": ig, "yt_title": title[:100], "yt_description": yt_desc,
+    return {"caption_format": fmt, "ig_caption": ig, "yt_title": title[:100], "yt_description": yt_desc,
             "yt_tags": tags, "llm_hook": bool(hook)}
 
 

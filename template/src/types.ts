@@ -22,6 +22,9 @@ export type ReelProps = {
   backgroundDuration: number;
   durationSec: number;
   style: "A" | "B" | "C"; // A English, B Arabic tafsir, C both
+  footage?: boolean; // the background is the recording's own video
+  backgroundStart?: number; // seconds into that video where this reel starts
+  textStyle?: "center" | "pill" | "none";
   qpcPages?: number[]; // mushaf pages whose fonts this video needs
   layout?: "vertical" | "horizontal"; // 1080x1920 reel / 1920x1080 YouTube video
   surah: { number: number; ar: string; en: string };

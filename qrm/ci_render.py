@@ -8,11 +8,17 @@ Actions:
 - other: the next 30–60 s window of the same recording.
 - newbg: the same reel again with another background.
 - range: specific ayahs, asked for by chat ("make 55:20–25").
+- newsound: the same reel again with another sound (studio / studio2 / original).
+- soundpreview: find the ayahs (stored for the render) and send a ~45 s audio preview of the chosen sound.
 
 Formats:
 - parts: the best 30–60 s windows, vertical (Reels / Shorts).
 - vertical_full: the whole recording as one vertical video (up to 3 min).
 - long: the whole recording as a horizontal 1920x1080 YouTube video, with ayah chapters.
+- footage: the recording's own video as the picture (up to 3 min, else its best part), text in a frosted pill.
+
+Sound (--sound, default from /settings): studio = matched to the Alaa Al-Mizjaji reel, studio2 = clean + hall,
+original = untouched.
 """
 from __future__ import annotations
 import argparse, json, subprocess, sys, time
@@ -25,6 +31,7 @@ from identify import identify  # noqa: E402
 from windows import pick as pick_windows, cut_result, ayah_spans, LEAD_S, TAIL_S  # noqa: E402
 from build_props import make_job, probe_duration, CHAPTERS  # noqa: E402
 import caption  # noqa: E402
+from studio import process as process_sound, SOUNDS  # noqa: E402
 
 WORK = ROOT / "work"
 BOT_UPLOAD_MB = 49           # above this the preview goes up through Telethon (up to 2 GB)
@@ -55,8 +62,14 @@ def prepare_background(chosen: dict, out: Path, layout: str, seconds: float) -> 
     return out
 
 
-def choose_background(avoid: str | None, duration: float) -> dict | None:
+def choose_background(avoid: str | None, duration: float, wanted: str = "auto") -> dict | None:
+    if wanted == "none":
+        return None
     bgs = ci.worker("GET", "bgs") or []
+    if wanted not in ("auto", ""):
+        chosen = [b for b in bgs if b["id"] == wanted]
+        if chosen:
+            return chosen[0]
     pool = [b for b in bgs if b["id"] != avoid] or bgs
     if not pool:
         return None
@@ -69,12 +82,16 @@ def render(props: Path, out: Path, composition: str) -> None:
                    cwd=ROOT / "template", check=True)
 
 
-def review_buttons(reel_id: str, fmt: str) -> list[list[dict]]:
+def review_buttons(reel_id: str, fmt: str, sound: str = "studio") -> list[list[dict]]:
     rows = [[{"text": "✅ Approve", "callback_data": f"ok:{reel_id}"}, {"text": "❌ Reject", "callback_data": f"no:{reel_id}"}],
-            [{"text": "🔁 New background", "callback_data": f"bg:{reel_id}"}]]
+            []]
+    if fmt != "footage":
+        rows[1].append({"text": "🔁 New background", "callback_data": f"bg:{reel_id}"})
     if fmt == "parts":
         rows[1].append({"text": "✂️ Other part", "callback_data": f"nx:{reel_id}"})
-    return rows
+    labels = {"studio": "🎙 Studio 1", "studio2": "🎙 Studio 2", "original": "🔈 Original"}
+    rows.append([{"text": labels[o], "callback_data": f"snd:{reel_id}:{o}"} for o in labels if o != sound])
+    return [r for r in rows if r]
 
 
 def whole_window(result: dict[int, list], audio_s: float) -> dict:
@@ -91,11 +108,38 @@ def range_window(result: dict[int, list], audio_s: float, first: int, last: int)
     return whole_window(sub, audio_s) if sub else None
 
 
+SOUND_NAMES = {"studio": "🎙 Studio 1", "studio2": "🎙 Studio 2", "original": "🔈 Original"}
+
+
+def sound_preview(job: dict, src: Path, result: dict, audio_s: float, sound: str, work: Path) -> None:
+    """~45 s of the chosen sound, starting at the first ayah, with buttons to keep it or try another."""
+    audio = work / f"sound_{sound}.wav"
+    if not audio.exists():
+        process_sound(src, audio, sound)
+    spans = ayah_spans(result)
+    start = max(0.0, spans[0][1] - 0.4)
+    clip = work / f"preview_{sound}.m4a"
+    dur = min(45.0, audio_s - start)
+    ffmpeg("-ss", f"{start:.2f}", "-t", f"{dur:.2f}", "-i", str(audio), "-af", f"afade=t=out:st={max(0, dur - 1.5):.2f}:d=1.5",
+           "-c:a", "aac", "-b:a", "192k", str(clip))
+    ch = CHAPTERS[str(job["surah"])]
+    a0, a1 = spans[0][0], spans[-1][0]
+    rng = f"{a0}–{a1}" if a0 != a1 else f"{a0}"
+    buttons = [[{"text": "✅ Use this sound", "callback_data": f"pvok:{job['id']}"}],
+               [{"text": SOUND_NAMES[o], "callback_data": f"s1:{job['id']}:{o}"} for o in SOUND_NAMES if o != sound]]
+    ci.send_audio(clip, f"🎧 <b>{SOUND_NAMES[sound]}</b> preview\nFound: Surah {ch['en']} ({ch['ar']}) {job['surah']}:{rng}",
+                  buttons, reply_to=job["msg_id"], title=f"{SOUND_NAMES[sound]} preview")
+    ci.worker("PATCH", f"job/{job['id']}", {"status": "sound_preview_ready", "sound": sound})
+    print(f"sound preview sent: {sound}, surah {job['surah']} {rng}")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--job-id", required=True)
-    ap.add_argument("--action", default="new", choices=["new", "other", "newbg", "range"])
-    ap.add_argument("--format", default="parts", choices=["parts", "vertical_full", "long", ""])
+    ap.add_argument("--action", default="new", choices=["new", "other", "newbg", "range", "newsound", "soundpreview"])
+    ap.add_argument("--bg", default="auto", help="auto (library), none (plain dark) or a background id")
+    ap.add_argument("--format", default="parts", choices=["parts", "vertical_full", "long", "footage", ""])
+    ap.add_argument("--sound", default="", choices=["", *SOUNDS])
     ap.add_argument("--reel-id", default="")
     ap.add_argument("--from", dest="first", type=int, default=0)
     ap.add_argument("--to", dest="last", type=int, default=0)
@@ -105,6 +149,7 @@ def main() -> None:
 
     settings = ci.worker("GET", "settings") or {}
     style = settings.get("style", "A")
+    sound = args.sound or settings.get("sound", "studio")
     job = ci.worker("GET", f"job/{args.job_id}")
     if not job:
         sys.exit("job not found")
@@ -135,11 +180,16 @@ def main() -> None:
             "windows": windows, "next_window": 0, "duration": audio_s})
 
     surah, score, windows = job["surah"], job["score"], job["windows"]
+    if args.action == "soundpreview":
+        return sound_preview(job, src, result, audio_s, sound, work)
     avoid_bg, w_index = None, None
     old = ci.worker("GET", f"reel/{args.reel_id}") if args.reel_id else None
 
-    if args.action == "newbg":
-        fmt, w, w_index, avoid_bg = old.get("format", "parts"), old["window"], old.get("window_index"), old.get("bg_id")
+    if args.action in {"newbg", "newsound"}:
+        fmt, w, w_index = old.get("format", "parts"), old["window"], old.get("window_index")
+        avoid_bg = old.get("bg_id") if args.action == "newbg" else None
+        if args.action == "newbg":
+            sound = old.get("sound", sound)
     elif args.action == "range":
         w = range_window(result, audio_s, args.first, args.last)
         if not w:
@@ -149,8 +199,15 @@ def main() -> None:
             ci.say(f"Ayahs {args.first}–{args.last} run {w['duration']:.0f} s, more than the 3-minute limit for Reels "
                    "and Shorts. Ask for a shorter range or the horizontal video.", reply_to_message_id=job["msg_id"])
             return
-    elif fmt in {"vertical_full", "long"}:
+    elif fmt in {"vertical_full", "long", "footage"}:
         w = whole_window(result, audio_s)
+        if fmt == "footage" and job["kind"] not in VIDEO_KINDS:
+            ci.say("🎥 This recording has no video, so I'm using a background clip instead.",
+                   reply_to_message_id=job["msg_id"])
+            fmt = "vertical_full"
+        if fmt == "footage" and w["duration"] > MAX_VERTICAL_S:
+            w_index = job.get("next_window", 0) if job.get("next_window", 0) < len(windows) else 0
+            w = windows[w_index]
         if fmt == "vertical_full" and w["duration"] > MAX_VERTICAL_S:
             ci.say(f"This recording runs {w['duration']:.0f} s, longer than 3 minutes, so it can't be one Reel/Short. "
                    "Making the best 30–60 s part instead.", reply_to_message_id=job["msg_id"])
@@ -164,16 +221,23 @@ def main() -> None:
 
     layout = "horizontal" if fmt == "long" else "vertical"
     composition = "QuranLong" if fmt == "long" else "QuranReel"
-    bg_meta = choose_background(avoid_bg, w["duration"])
+    footage = fmt == "footage"
+    bg_meta = None if footage else choose_background(avoid_bg, w["duration"], args.bg if args.action == "new" else "auto")
     bg_path = prepare_background(bg_meta, work / f"bg_{bg_meta['id']}_{layout}.mp4", layout, w["duration"]) if bg_meta else None
     if bg_meta:
         ci.worker("PATCH", "bgs", {"id": bg_meta["id"], "uses": bg_meta.get("uses", 0) + 1,
                                    "last_used": time.strftime("%Y-%m-%dT%H:%M:%S")})
 
+    # sound: processed once per recording and sound, then cut to the window like the original audio
+    audio = work / f"sound_{sound}.wav"
+    if not audio.exists():
+        process_sound(src, audio, sound)
+
     reel_id = new_id()
     cut = cut_result(result, w)
-    props = make_job(f"{args.job_id}_{reel_id}", src, w["start"], w["end"], bg_path, surah, cut, score, style,
-                     RECITER_AR, HANDLE, layout)
+    props = make_job(f"{args.job_id}_{reel_id}", audio, w["start"], w["end"], bg_path, surah, cut, score, style,
+                     RECITER_AR, HANDLE, layout, footage=src if footage else None,
+                     text_style="pill" if footage else "center")
     out = work / f"{reel_id}.mp4"
     render(props, out, composition)
 
@@ -183,15 +247,18 @@ def main() -> None:
     p = json.loads(props.read_text(encoding="utf-8"))
     low = sorted({s["ayah"] for s in p["segments"] if s["minConf"] < 0.5})
     ch = CHAPTERS[str(surah)]
-    kind = {"parts": "Reel / Short", "vertical_full": "Reel / Short (full)", "long": "YouTube video (horizontal)"}[fmt]
+    kind = {"parts": "Reel / Short", "vertical_full": "Reel / Short (full)", "long": "YouTube video (horizontal)",
+            "footage": "Reel / Short (original footage)"}[fmt]
+    sound_label = SOUND_NAMES[sound]
     mins = f"{int(w['duration'] // 60)}:{int(w['duration'] % 60):02d}"
-    review = (f"<b>Surah {ch['en']} ({ch['ar']})</b> {surah}:{w['from']}–{w['to']} · {mins} · {kind}"
+    rng = f"{w['from']}–{w['to']}" if w["from"] != w["to"] else f"{w['from']}"
+    review = (f"<b>Surah {ch['en']} ({ch['ar']})</b> {surah}:{rng} · {mins} · {kind}"
               + (f"\nPart {w_index + 1} of {len(windows)}" if fmt == "parts" and w_index is not None else "")
-              + f" · confidence {score:.2f}"
+              + f" · confidence {score:.2f} · {sound_label}"
               + (f"\n⚠️ Check ayah {', '.join(map(str, low))}: some words were hard to hear." if low else "")
-              + ("\nℹ️ No background clips yet: send videos with the caption bg." if not bg_meta else ""))
+              + ("\nℹ️ No background clips yet: send videos with the caption bg." if not bg_meta and not footage else ""))
     size_mb = out.stat().st_size / 1e6
-    buttons = review_buttons(reel_id, fmt)
+    buttons = review_buttons(reel_id, fmt, sound)
     if size_mb > BOT_UPLOAD_MB:
         sent = ci.send_video_big(out, review, buttons, reply_to=job["msg_id"], duration=w["duration"],
                                  width=1920 if layout == "horizontal" else 1080, height=1080 if layout == "horizontal" else 1920)
@@ -207,10 +274,10 @@ def main() -> None:
         "id": reel_id, "job": args.job_id, "format": fmt, "layout": layout, "window_index": w_index, "window": w,
         "surah": surah, "surah_en": ch["en"], "from": w["from"], "to": w["to"], "duration": w["duration"],
         "bg_id": bg_meta["id"] if bg_meta else None, "chat_id": sent["chat"]["id"], "preview_msg_id": sent["message_id"],
-        "caption_msg_id": cap_msg["message_id"], "status": "preview", "size_mb": round(size_mb, 1),
+        "caption_msg_id": cap_msg["message_id"], "status": "preview", "size_mb": round(size_mb, 1), "sound": sound,
         "created": time.strftime("%Y-%m-%dT%H:%M:%S"), **caps})
     patch = {"reels": job.get("reels", []) + [reel_id], "last_reel": reel_id}
-    if fmt == "parts" and args.action in {"new", "other"}:
+    if fmt in {"parts", "footage"} and args.action in {"new", "other"} and w_index is not None:
         patch["next_window"] = w_index + 1
     ci.worker("PATCH", f"job/{args.job_id}", patch)
     print(f"preview sent: {fmt} surah {surah} {w['from']}-{w['to']}, {size_mb:.1f} MB, {time.time() - t0:.0f}s")

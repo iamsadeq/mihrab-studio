@@ -1,7 +1,11 @@
 // Mihrab bot: the Telegram side of the Quran recitation reel maker.
 //
-// - Send a recording → job in KV → GitHub Actions render.yml. Recordings over 90 s ask for a format first:
-//   📱 parts (Reels/Shorts) · 🎬 one vertical video ≤ 3 min · 🖥 horizontal YouTube video · 📱+🖥 both.
+// - Send a recording → job in KV, then a step-by-step setup before anything renders:
+//   1. format (only for videos or recordings over 90 s): 🎥 original footage · 📱 parts · 🎬 one vertical · 🖥 horizontal · both
+//   2. sound: 🔈 Original · 🎙 Studio 1 (matched to the Alaa Al-Mizjaji reel) · 🎙 Studio 2
+//   3. for Studio 1/2: listen to a sound preview first? (render.yml action "soundpreview", which also finds the ayahs)
+//   4. background: 🎞 library (auto) · 📤 send one now · 🌑 plain dark (skipped for original footage)
+//   5. render.yml makes the video.
 // - The preview comes back with buttons: ✅ approve · ❌ reject · 🔁 new background · ✂️ other part.
 // - ✅ gives the reel the next free daily slot. Every 15 min the cron hands due reels to publish.yml.
 // - Free text goes to an LLM (OpenRouter) that turns it into ONE action. Anything that posts, removes or
@@ -13,7 +17,9 @@
 const MEDIA_KINDS = ["audio", "voice", "video", "video_note", "document"];
 const ASK_FORMAT_OVER_S = 90;
 const MAX_VERTICAL_S = 180;
-const DEFAULT_SETTINGS = { style: "A", post_hour: 18, post_minute: 0, tz_offset_min: 240, tz_label: "Dubai" };
+const DEFAULT_SETTINGS = { style: "A", sound: "studio", post_hour: 18, post_minute: 0, tz_offset_min: 240, tz_label: "Dubai" };
+const VIDEO_KINDS = ["video", "video_note", "document"];
+const SOUND_LABELS = { studio: "🎙 Studio 1", studio2: "🎙 Studio 2", original: "🔈 Original" };
 
 export default {
   async fetch(request, env) {
@@ -87,6 +93,18 @@ async function handleUpdate(update, env) {
     return say(env, `🎞 Added to the background library (${n} clips).`, { reply_to_message_id: msg.message_id });
   }
 
+  const waiting = await getJSON(env, "awaiting_bg_job");
+  if (waiting && ["video", "document"].includes(kind) && !/^audio\//.test(media.mime_type || "")) {
+    const wjob = await getJSON(env, `job:${waiting}`);
+    await env.STATE.delete("awaiting_bg_job");
+    if (wjob && wjob.status === "awaiting_bg_upload") {
+      await addBackground(env, { chat_id: msg.chat.id, msg_id: msg.message_id, media, name: media.file_name });
+      const bg = ((await getJSON(env, "bgs")) || []).find((b) => b.msg_id === msg.message_id && b.chat_id === msg.chat.id);
+      await say(env, "🎞 Got it: this clip is the background (and it's saved in the library).", { reply_to_message_id: msg.message_id });
+      return startRender(env, wjob, bg ? bg.id : "auto");
+    }
+  }
+
   const id = newId();
   const duration = media.duration || null;
   const job = {
@@ -96,24 +114,84 @@ async function handleUpdate(update, env) {
     windows: null, next_window: 0, reels: [],
   };
   const long = duration ? duration > ASK_FORMAT_OVER_S : job.size > 6e6;
-  if (long) {
+  const isVideo = VIDEO_KINDS.includes(kind) && !(kind === "document" && /^audio\//.test(media.mime_type || ""));
+  if (long || isVideo) {
     job.status = "awaiting_format";
     await putJSON(env, `job:${id}`, job);
     await putJSON(env, "last_job", id);
-    const rows = [[{ text: "📱 Reels / Shorts (best parts)", callback_data: `fmt:${id}:parts` }]];
-    if (!duration || duration <= MAX_VERTICAL_S + 5) rows.push([{ text: "🎬 One vertical video (≤ 3 min)", callback_data: `fmt:${id}:vertical_full` }]);
-    rows.push([{ text: "🖥 Horizontal video (YouTube)", callback_data: `fmt:${id}:long` }]);
-    rows.push([{ text: "📱 + 🖥 Both", callback_data: `fmt:${id}:both` }]);
+    const rows = [];
+    if (isVideo) rows.push([{ text: "🎥 Original footage + text", callback_data: `fmt:${id}:footage` }]);
+    if (long) rows.push([{ text: "📱 Reels / Shorts (best parts)", callback_data: `fmt:${id}:parts` }]);
+    if (!duration || duration <= MAX_VERTICAL_S + 5) rows.push([{ text: "🎬 One vertical video (background clip)", callback_data: `fmt:${id}:vertical_full` }]);
+    if (long) {
+      rows.push([{ text: "🖥 Horizontal video (YouTube)", callback_data: `fmt:${id}:long` }]);
+      rows.push([{ text: "📱 + 🖥 Both", callback_data: `fmt:${id}:both` }]);
+    }
     const mins = duration ? ` (${Math.floor(duration / 60)}:${String(duration % 60).padStart(2, "0")})` : "";
-    return say(env, `This recording is longer than 1.5 minutes${mins}. What should I make?`, {
+    const why = long ? `This recording is longer than 1.5 minutes${mins}.` : `This is a video${mins}.`;
+    return say(env, `${why} What should I make?`, {
       reply_to_message_id: msg.message_id, reply_markup: { inline_keyboard: rows },
     });
   }
   await putJSON(env, `job:${id}`, job);
   await putJSON(env, "last_job", id);
-  const ok = await dispatch(env, "render", { job_id: id, action: "new", format: "vertical_full" });
-  await say(env, ok ? "⏳ Got it. Finding the surah and ayahs, then making the reel. The preview arrives in about 3–6 minutes."
-    : "⚠️ Could not start the render on GitHub. Check GH_TOKEN and GH_REPO.", { reply_to_message_id: msg.message_id });
+  job.format = "vertical_full";
+  await putJSON(env, `job:${id}`, job);
+  return askSound(env, job);
+}
+
+// ───────────────────────────── setup steps: sound → preview? → background → render ─────────────────────────────
+
+async function askSound(env, job) {
+  job.status = "awaiting_sound";
+  await putJSON(env, `job:${job.id}`, job);
+  return say(env, "🎙 What should I do with the sound?", {
+    reply_to_message_id: job.msg_id,
+    reply_markup: { inline_keyboard: [
+      [{ text: "🔈 Original (untouched)", callback_data: `s1:${job.id}:original` }],
+      [{ text: "🎙 Studio 1 (Mizjaji-style hall)", callback_data: `s1:${job.id}:studio` }],
+      [{ text: "🎙 Studio 2 (clean + hall)", callback_data: `s1:${job.id}:studio2` }],
+    ] },
+  });
+}
+
+async function askPreview(env, job) {
+  job.status = "awaiting_preview_choice";
+  await putJSON(env, `job:${job.id}`, job);
+  return say(env, `🎧 ${SOUND_LABELS[job.sound]} chosen. Listen to a short sound preview first?`, {
+    reply_to_message_id: job.msg_id,
+    reply_markup: { inline_keyboard: [[
+      { text: "🎧 Yes, let me listen", callback_data: `pv:${job.id}:yes` },
+      { text: "⏭ No, continue", callback_data: `pv:${job.id}:no` },
+    ]] },
+  });
+}
+
+async function askBackground(env, job) {
+  if (job.format === "footage") return startRender(env, job, "none");
+  job.status = "awaiting_bg_choice";
+  await putJSON(env, `job:${job.id}`, job);
+  const n = ((await getJSON(env, "bgs")) || []).length;
+  return say(env, "🎞 Which background?", {
+    reply_to_message_id: job.msg_id,
+    reply_markup: { inline_keyboard: [
+      [{ text: `🎞 From the library, auto (${n} clips)`, callback_data: `bgc:${job.id}:auto` }],
+      [{ text: "📤 I'll send a background video now", callback_data: `bgc:${job.id}:upload` }],
+      [{ text: "🌑 Plain dark", callback_data: `bgc:${job.id}:none` }],
+    ] },
+  });
+}
+
+async function startRender(env, job, bg) {
+  const formats = job.format === "both" ? ["parts", "long"] : [job.format || "vertical_full"];
+  let ok = true;
+  for (const f of formats) ok = (await dispatch(env, "render", { job_id: job.id, action: "new", format: f, sound: job.sound || "studio", bg })) && ok;
+  job.status = "queued";
+  job.bg = bg;
+  await putJSON(env, `job:${job.id}`, job);
+  const eta = formats.includes("long") ? "The horizontal video takes longer: roughly half its length, plus a few minutes." : "About 3–6 minutes.";
+  return say(env, ok ? `⏳ Making it now. ${eta}` : "⚠️ Could not start the render on GitHub. Check GH_TOKEN and GH_REPO.",
+    { reply_to_message_id: job.msg_id });
 }
 
 async function handleButton(cq, env) {
@@ -128,17 +206,61 @@ async function handleButton(cq, env) {
   if (action === "fmt") {
     const job = await getJSON(env, `job:${id}`);
     if (!job) return answer("Not found");
-    const formats = extra === "both" ? ["parts", "long"] : [extra];
-    let ok = true;
-    for (const f of formats) ok = (await dispatch(env, "render", { job_id: id, action: "new", format: f })) && ok;
-    job.status = "queued";
-    job.format_choice = extra;
+    job.format = extra;
     await putJSON(env, `job:${id}`, job);
-    const label = { parts: "📱 Reels / Shorts", vertical_full: "🎬 One vertical video", long: "🖥 Horizontal video", both: "📱 + 🖥 Both" }[extra];
-    await setButtons([[{ text: `${label} · rendering…`, callback_data: "noop:0" }]]);
-    const eta = formats.includes("long") ? "The horizontal video takes longer: roughly half its length, plus a few minutes." : "About 3–6 minutes.";
-    await say(env, ok ? `⏳ ${eta}` : "⚠️ Could not start the render on GitHub.");
-    return answer("Started");
+    const label = { parts: "📱 Reels / Shorts", vertical_full: "🎬 One vertical video", long: "🖥 Horizontal video", both: "📱 + 🖥 Both", footage: "🎥 Original footage" }[extra];
+    await setButtons([[{ text: `✓ ${label}`, callback_data: "noop:0" }]]);
+    await answer(label);
+    return askSound(env, job);
+  }
+  if (action === "s1" || action === "pv" || action === "pvok" || action === "bgc") {
+    const job = await getJSON(env, `job:${id}`);
+    if (!job) return answer("Not found");
+    if (action === "s1") {                                  // sound chosen (from the question or the preview)
+      job.sound = extra;
+      await putJSON(env, `job:${id}`, job);
+      await setButtons([[{ text: `✓ ${SOUND_LABELS[extra]}`, callback_data: "noop:0" }]]);
+      await answer(SOUND_LABELS[extra]);
+      if (extra === "original") return askBackground(env, job);
+      if (["sound_preview", "sound_preview_ready"].includes(job.status)) {   // switched from an audio preview
+        const ok = await dispatch(env, "render", { job_id: id, action: "soundpreview", sound: extra, format: job.format });
+        job.status = "sound_preview";
+        await putJSON(env, `job:${id}`, job);
+        return say(env, ok ? `⏳ Preparing the ${SOUND_LABELS[extra]} preview…` : "⚠️ Could not start it on GitHub.", { reply_to_message_id: job.msg_id });
+      }
+      return askPreview(env, job);
+    }
+    if (action === "pv") {
+      if (extra === "no") {
+        await setButtons([[{ text: "⏭ No preview", callback_data: "noop:0" }]]);
+        await answer("");
+        return askBackground(env, job);
+      }
+      const ok = await dispatch(env, "render", { job_id: id, action: "soundpreview", sound: job.sound, format: job.format });
+      job.status = "sound_preview";
+      await putJSON(env, `job:${id}`, job);
+      await setButtons([[{ text: "🎧 Preparing the preview…", callback_data: "noop:0" }]]);
+      await say(env, ok ? "⏳ Preparing the sound preview (about 1–3 minutes). I'm also finding the surah and ayahs meanwhile."
+        : "⚠️ Could not start it on GitHub.", { reply_to_message_id: job.msg_id });
+      return answer("");
+    }
+    if (action === "pvok") {                                // "use this sound" under the audio preview
+      await setButtons([[{ text: `✓ ${SOUND_LABELS[job.sound]}`, callback_data: "noop:0" }]]);
+      await answer("");
+      return askBackground(env, job);
+    }
+    if (action === "bgc") {
+      const labels = { auto: "🎞 Library", upload: "📤 Sending one", none: "🌑 Plain dark" };
+      await setButtons([[{ text: `✓ ${labels[extra]}`, callback_data: "noop:0" }]]);
+      await answer("");
+      if (extra === "upload") {
+        job.status = "awaiting_bg_upload";
+        await putJSON(env, `job:${id}`, job);
+        await putJSON(env, "awaiting_bg_job", id);
+        return say(env, "📤 Send the background video now (any length; I'll crop it to fit).", { reply_to_message_id: job.msg_id });
+      }
+      return startRender(env, job, extra);
+    }
   }
   if (action === "addbg") {
     const job = await getJSON(env, `job:${id}`);
@@ -174,7 +296,7 @@ async function handleButton(cq, env) {
   }
   if (action === "undo") {
     await unqueue(env, reel);
-    await setButtons(reviewButtons(id, reel.format));
+    await setButtons(reviewButtons(id, reel.format, reel.sound));
     return answer("Removed from the queue");
   }
   if (action === "no") {
@@ -182,6 +304,12 @@ async function handleButton(cq, env) {
     await putJSON(env, `reel:${id}`, reel);
     await setButtons([[{ text: "❌ Rejected", callback_data: "noop:0" }]]);
     return answer("Rejected");
+  }
+  if (action === "snd") {
+    const ok = await dispatch(env, "render", { job_id: reel.job, action: "newsound", reel_id: id, sound: extra, format: reel.format || "parts" });
+    await setButtons([...reviewButtons(id, reel.format, reel.sound).slice(0, 1),
+      [{ text: `${SOUND_LABELS[extra] || extra} version on its way…`, callback_data: "noop:0" }]]);
+    return answer(ok ? "Started, about 3–6 minutes. Keep the one you like." : "Could not start the render");
   }
   if (action === "bg" || action === "nx") {
     const ok = await dispatch(env, "render", { job_id: reel.job, action: action === "bg" ? "newbg" : "other", reel_id: id, format: reel.format || "parts" });
@@ -195,11 +323,12 @@ async function handleButton(cq, env) {
   return answer("");
 }
 
-const reviewButtons = (id, format) => {
-  const rows = [[{ text: "✅ Approve", callback_data: `ok:${id}` }, { text: "❌ Reject", callback_data: `no:${id}` }],
-    [{ text: "🔁 New background", callback_data: `bg:${id}` }]];
+const reviewButtons = (id, format, sound = "studio") => {
+  const rows = [[{ text: "✅ Approve", callback_data: `ok:${id}` }, { text: "❌ Reject", callback_data: `no:${id}` }], []];
+  if (format !== "footage") rows[1].push({ text: "🔁 New background", callback_data: `bg:${id}` });
   if ((format || "parts") === "parts") rows[1].push({ text: "✂️ Other part", callback_data: `nx:${id}` });
-  return rows;
+  rows.push(Object.keys(SOUND_LABELS).filter((k) => k !== sound).map((k) => ({ text: SOUND_LABELS[k], callback_data: `snd:${id}:${k}` })));
+  return rows.filter((r) => r.length);
 };
 
 // ───────────────────────────── queue + schedule ─────────────────────────────
@@ -311,7 +440,7 @@ async function showBackgrounds(env) {
 
 async function showSettings(env) {
   const s = await settings(env);
-  return say(env, `<b>Settings</b>\nDaily post: ${String(s.post_hour).padStart(2, "0")}:${String(s.post_minute).padStart(2, "0")} ${s.tz_label}\nSubtitles: ${s.style === "A" ? "English" : s.style === "C" ? "English + Arabic tafsir" : "Arabic tafsir"}\nChat: ${env.OPENROUTER_API_KEY ? "on" : "off (no OPENROUTER_API_KEY)"}`);
+  return say(env, `<b>Settings</b>\nDaily post: ${String(s.post_hour).padStart(2, "0")}:${String(s.post_minute).padStart(2, "0")} ${s.tz_label}\nSubtitles: ${s.style === "A" ? "English" : s.style === "C" ? "English + Arabic tafsir" : "Arabic tafsir"}\nSound: ${SOUND_LABELS[s.sound] || s.sound}\nChat: ${env.OPENROUTER_API_KEY ? "on" : "off (no OPENROUTER_API_KEY)"}`);
 }
 
 async function addBackground(env, { chat_id, msg_id, media, name }) {
@@ -341,6 +470,7 @@ const TOOLS = [
   }, ["from", "to"]),
   fn("render_next_part", "Make the next 30–60 s part of a recording.", { job_id: { type: "string" } }, []),
   fn("set_style", "Subtitles: A = English only, C = English + Arabic tafsir.", { style: { type: "string", enum: ["A", "C"] } }, ["style"]),
+  fn("set_sound", "Default sound for new videos: studio = matched to the Alaa Al-Mizjaji reel (long hall, warm), studio2 = clean + hall, original = untouched.", { sound: { type: "string", enum: ["studio", "studio2", "original"] } }, ["sound"]),
   fn("reply", "Answer a question or explain something. Use for anything that is not one of the actions.", { text: { type: "string" } }, ["text"]),
 ];
 const CONFIRM = new Set(["schedule_reel", "post_now", "unqueue", "set_post_time"]);
@@ -503,6 +633,9 @@ async function execute(env, name, a, confirmed) {
       const ok = await dispatch(env, "render", { job_id: job.id, action: "other", format: "parts" });
       return ok ? "⏳ Making the next part." : "⚠️ Could not start the render.";
     }
+    case "set_sound":
+      await putJSON(env, "settings", { ...s, sound: a.sound });
+      return `Sound for new videos: ${SOUND_LABELS[a.sound] || a.sound}. Each preview also has buttons to try the others.`;
     case "set_style":
       await putJSON(env, "settings", { ...s, style: a.style });
       return `Subtitles from now on: ${a.style === "A" ? "English only" : "English + Arabic tafsir"}.`;
@@ -552,6 +685,7 @@ async function handleInternal(request, url, env) {
       return json(next);
     }
   }
+  if (kind === "last_job" && method === "GET") return json({ id: await getJSON(env, "last_job") });
   if (kind === "bgs" && method === "GET") return json((await getJSON(env, "bgs")) || []);
   if (kind === "bgs" && method === "PATCH") {
     const body = await request.json();
@@ -606,9 +740,9 @@ const escapeHtml = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;")
 
 const HELP = `<b>Mihrab</b>: Quran recitation → Reels, Shorts and YouTube videos
 
-1. Send a recitation: voice note, audio or video.
-   Over 1.5 min, I ask: 📱 best parts · 🎬 one vertical video · 🖥 horizontal YouTube video · both.
-2. The preview arrives with its captions. ✅ queues it for the next daily slot.
+1. Send a recitation: voice note, audio or video. I ask step by step:
+   format (videos / over 1.5 min) → sound (🔈 Original · 🎙 Studio 1 · 🎙 Studio 2) → listen first? → background.
+2. The video arrives with its captions. ✅ queues it for the next daily slot.
 3. Talk to me normally to change things, e.g. "make the caption shorter", "post this tomorrow at 21:00",
    "make ayahs 20–25", "change the daily time to 19:00". Anything that posts or reschedules asks you first.
 
