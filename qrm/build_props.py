@@ -77,7 +77,11 @@ def build_segments(surah: int, result: dict[int, list], duration_s: float, max_l
             scale = 1.0
         v2 = DB[key].get("v2") or []
         glyphs = v2 if len(v2) == len(words) else None      # 7 ayahs split words differently: keep Unicode text
-        layout[ayah] = {"words": words, "number": number, "lines": split_lines(words, max_letters), "scale": scale,
+        lines = split_lines(words, max_letters)
+        from translation_split import split as split_translation
+        en_parts = split_translation(DB[key]["en"], [" ".join(words[i:j]) for i, j in lines],
+                                     [sum(letters(w) for w in words[i:j]) for i, j in lines])
+        layout[ayah] = {"words": words, "number": number, "lines": lines, "scale": scale, "en_parts": en_parts,
                         "glyphs": glyphs, "end": DB[key].get("v2_end") if glyphs else None,
                         "en": DB[key]["en"], "tafsir": DB[key]["tafsir"], "tafsir_of": DB[key].get("tafsir_of")}
 
@@ -100,7 +104,8 @@ def build_segments(surah: int, result: dict[int, list], duration_s: float, max_l
                          "number": lay["number"] if j == len(lay["words"]) else "",
                          **({"endGlyph": {"g": lay["end"][0], "p": lay["end"][1]}}
                             if lay["end"] and j == len(lay["words"]) else {}),
-                         "en": lay["en"], "tafsir": lay["tafsir"], "start": st, "_first": dwi, "_last": dwi,
+                         "en": lay["en"], "enPart": lay["en_parts"][li], "tafsir": lay["tafsir"],
+                         "start": st, "_first": dwi, "_last": dwi,
                          "minConf": cf})
         seg = segs[-1]
         k = dwi - i

@@ -47,9 +47,9 @@ const GOLD = "#F1D48A";
 // Vertical follows the 1080x1920 Reels safe zone: nothing in the top 220 px or bottom 450 px,
 // and the column stays left of the like/comment buttons (x <= 980).
 const LAYOUTS = {
-  vertical: { surahTop: 250, side: 100, centerTop: 560, centerH: 720, ayahMinH: 320, fitW: 860, maxAyah: 112,
+  vertical: { surahTop: 250, side: 100, centerTop: 600, centerH: 700, ayahMinH: 230, fitW: 860, maxAyah: 112,
     en: 52, enLong: 44, reciterTop: 1290, handleTop: 1380, surahSize: 64, reciterSize: 58 },
-  horizontal: { surahTop: 60, side: 220, centerTop: 210, centerH: 640, ayahMinH: 300, fitW: 1380, maxAyah: 118,
+  horizontal: { surahTop: 60, side: 220, centerTop: 250, centerH: 600, ayahMinH: 210, fitW: 1380, maxAyah: 118,
     en: 48, enLong: 41, reciterTop: 880, handleTop: 965, surahSize: 58, reciterSize: 52 },
 } as const;
 type Layout = (typeof LAYOUTS)[keyof typeof LAYOUTS];
@@ -120,7 +120,7 @@ const AyahLine: React.FC<{ seg: Segment; t: number; L: Layout }> = ({ seg, t, L 
         })}px`,
         fontFamily: "UthmanicHafs",
         fontSize: size,
-        lineHeight: 1.9,
+        lineHeight: 1.55,
         color: "white",
         textAlign: "center",
         textShadow: "0 4px 24px rgba(0,0,0,0.55)",
@@ -244,27 +244,42 @@ export const QuranReel: React.FC<ReelProps> = (props) => {
             justifyContent: "flex-start",
           }}
         >
-          <div style={{ minHeight: L.ayahMinH, display: "flex", alignItems: "center", justifyContent: "center", width: "100%" }}>
+          <div style={{ height: L.ayahMinH, display: "flex", alignItems: "flex-end", justifyContent: "center", width: "100%" }}>
             {seg && fontsReady ? <AyahLine key={`${seg.ayah}-${seg.line}-${seg.start}`} seg={seg} t={t} L={L} /> : null}
           </div>
-          {block ? (
-            <div style={{ opacity: fade(t, block.start, block.end, 0.5, 0.3), width: "100%", textAlign: "center" }}>
+          {block && seg ? (
+            <div style={{ opacity: fade(t, seg.start, seg.end, 0.35, 0.25), width: "100%", textAlign: "center" }}>
               {showEn ? (
                 <div
                   style={{
                     fontFamily: CRIMSON,
                     fontWeight: 500,
-                    fontSize: block.seg.en.length > 140 ? L.enLong : L.en,
+                    fontSize: (seg.enPart ?? seg.en).length > 140 ? L.enLong : L.en,
                     lineHeight: 1.3,
                     color: "rgba(255,255,255,0.93)",
                     textShadow: "0 2px 14px rgba(0,0,0,0.7)",
-                    marginTop: 8,
+                    marginTop: 0,
                   }}
                 >
-                  {block.seg.en}
-                  <span style={{ color: GOLD, opacity: 0.85, fontSize: "0.7em", marginLeft: 10 }}>
-                    ({AR_TO_EN(String(block.seg.ayah))})
-                  </span>
+                  {(() => {
+                    // keep the ayah number on the same line as the last word
+                    const text = seg.enPart ?? seg.en;
+                    const cut = text.lastIndexOf(" ");
+                    const last = seg.line === seg.lineCount - 1;
+                    return (
+                      <>
+                        {last && cut > 0 ? text.slice(0, cut + 1) : text}
+                        {last ? (
+                          <span style={{ whiteSpace: "nowrap" }}>
+                            {cut > 0 ? text.slice(cut + 1) : ""}
+                            <span style={{ color: GOLD, opacity: 0.85, fontSize: "0.7em", marginLeft: 10 }}>
+                              ({AR_TO_EN(String(seg.ayah))})
+                            </span>
+                          </span>
+                        ) : null}
+                      </>
+                    );
+                  })()}
                 </div>
               ) : null}
               {showTafsir ? (

@@ -8,6 +8,7 @@ export type Segment = {
   number: string; // Arabic-digit ayah number, only on the ayah's last line
   endGlyph?: { g: string; p: number }; // QPC V2 ayah-number ornament
   en: string;
+  enPart?: string; // the part of the translation for this line
   tafsir: string;
   start: number;
   end: number;
