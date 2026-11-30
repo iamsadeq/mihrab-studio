@@ -368,13 +368,25 @@ async function chat(env, text) {
       headers: { authorization: `Bearer ${env.OPENROUTER_API_KEY}`, "content-type": "application/json" },
       body: JSON.stringify({ model: env.OPENROUTER_MODEL || "google/gemini-2.5-flash", messages, tools: TOOLS, tool_choice: "auto", temperature: 0.2 }),
     });
-    const data = await res.json();
+    const raw = await res.text();
+    let data;
+    try { data = JSON.parse(raw); } catch { data = { error: { message: raw.slice(0, 300) } }; }
+    if (!res.ok || data.error) {
+      const why = data.error?.metadata?.raw || data.error?.message || `HTTP ${res.status}`;
+      console.error("llm error", res.status, raw.slice(0, 1000));
+      return say(env, `⚠️ The chat model returned an error (${res.status}):\n<code>${escapeHtml(String(why).slice(0, 400))}</code>`);
+    }
     const m = data.choices?.[0]?.message;
     const tc = m?.tool_calls?.[0];
-    call = tc ? { name: tc.function.name, args: JSON.parse(tc.function.arguments || "{}") } : { name: "reply", args: { text: m?.content || "Sorry, I didn't get that." } };
+    if (!tc && !m?.content) {
+      console.error("llm empty", raw.slice(0, 1000));
+      return say(env, `⚠️ The chat model sent an empty answer (finish: ${escapeHtml(String(data.choices?.[0]?.finish_reason || "?"))}). Try again.`);
+    }
+    const args = tc ? (typeof tc.function.arguments === "string" ? JSON.parse(tc.function.arguments || "{}") : tc.function.arguments || {}) : null;
+    call = tc ? { name: tc.function.name, args } : { name: "reply", args: { text: m.content } };
   } catch (e) {
     console.error("llm", e);
-    return say(env, "⚠️ The chat model did not answer. Try again, or use the buttons.");
+    return say(env, `⚠️ The chat model did not answer (${escapeHtml(String(e).slice(0, 200))}). Try again, or use the buttons.`);
   }
   await putJSON(env, "chat", [...history, { role: "user", content: text }, { role: "assistant", content: `[${call.name}] ${JSON.stringify(call.args).slice(0, 400)}` }].slice(-10));
 
