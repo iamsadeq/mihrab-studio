@@ -354,7 +354,7 @@ async function chat(env, text) {
     return say(env, "Chat commands are off: add the OPENROUTER_API_KEY secret and re-run the bot workflow. Buttons and /queue still work.");
   }
   const s = await settings(env);
-  const history = (await getJSON(env, "chat")) || [];
+  const history = (await getJSON(env, "chat_v2")) || [];
   const context = await chatContext(env, s);
   const messages = [
     { role: "system", content: SYSTEM_PROMPT + "\n\nCURRENT STATE (JSON):\n" + JSON.stringify(context) },
@@ -383,12 +383,20 @@ async function chat(env, text) {
       return say(env, `⚠️ The chat model sent an empty answer (finish: ${escapeHtml(String(data.choices?.[0]?.finish_reason || "?"))}). Try again.`);
     }
     const args = tc ? (typeof tc.function.arguments === "string" ? JSON.parse(tc.function.arguments || "{}") : tc.function.arguments || {}) : null;
-    call = tc ? { name: tc.function.name, args } : { name: "reply", args: { text: m.content } };
+    if (tc) call = { name: tc.function.name, args };
+    else {
+      const wrapped = /^\s*\[(\w+)\]\s*(\{[\s\S]*\})\s*$/.exec(m.content);
+      let parsed = null;
+      if (wrapped) { try { parsed = { name: wrapped[1], args: JSON.parse(wrapped[2]) }; } catch { parsed = null; } }
+      call = parsed && TOOLS.some((t) => t.function.name === parsed.name) ? parsed : { name: "reply", args: { text: m.content } };
+    }
   } catch (e) {
     console.error("llm", e);
     return say(env, `⚠️ The chat model did not answer (${escapeHtml(String(e).slice(0, 200))}). Try again, or use the buttons.`);
   }
-  await putJSON(env, "chat", [...history, { role: "user", content: text }, { role: "assistant", content: `[${call.name}] ${JSON.stringify(call.args).slice(0, 400)}` }].slice(-10));
+  const memo = call.name === "reply" ? String(call.args.text || "").slice(0, 400)
+    : `(I used the ${call.name.replace(/_/g, " ")} action${call.args.reel_id ? ` on reel ${call.args.reel_id}` : ""}.)`;
+  await putJSON(env, "chat_v2", [...history, { role: "user", content: text }, { role: "assistant", content: memo }].slice(-10));
 
   if (CONFIRM.has(call.name)) {
     const pid = newId();
