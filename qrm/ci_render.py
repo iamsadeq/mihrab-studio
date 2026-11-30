@@ -34,7 +34,7 @@ import caption  # noqa: E402
 from studio import process as process_sound, SOUNDS  # noqa: E402
 
 WORK = ROOT / "work"
-BOT_UPLOAD_MB = 49           # above this the preview goes up through Telethon (up to 2 GB)
+BOT_UPLOAD_MB = 20           # above this the preview goes up through Telethon (up to 2 GB)
 MAX_VERTICAL_S = 180         # Reels and Shorts both allow up to 3 minutes
 RECITER_AR, RECITER_EN, HANDLE = "القارئ خالد البلوشي", "Khalid Al-Baloushi", "@khalid_albaloushi_"
 VIDEO_KINDS = {"video", "video_note", "document"}

@@ -31,20 +31,38 @@ def internal_secret() -> str:
     return os.environ.get("INTERNAL_SECRET") or hashlib.sha256(("internal:" + env("BOT_TOKEN")).encode()).hexdigest()[:48]
 
 
+def with_retry(call, tries: int = 4):
+    """Retry a request on connection errors and 5xx answers (Cloudflare's API once returned a 500 mid-render)."""
+    import time
+    for attempt in range(tries):
+        try:
+            r = call()
+            if r.status_code < 500 or attempt == tries - 1:
+                return r
+            print(f"HTTP {r.status_code}, retrying ({attempt + 1}/{tries - 1})")
+        except requests.RequestException as e:
+            if attempt == tries - 1:
+                raise
+            print(f"{type(e).__name__}, retrying ({attempt + 1}/{tries - 1})")
+        time.sleep(3 * 2 ** attempt)
+
+
 def worker_url() -> str:
     if os.environ.get("WORKER_URL"):
         return os.environ["WORKER_URL"].rstrip("/")
     if not _url_cache:
-        r = requests.get(f"https://api.cloudflare.com/client/v4/accounts/{env('CF_ACCOUNT_ID')}/workers/subdomain",
-                         headers={"Authorization": f"Bearer {env('CF_API_TOKEN')}"}, timeout=30)
+        r = with_retry(lambda: requests.get(
+            f"https://api.cloudflare.com/client/v4/accounts/{env('CF_ACCOUNT_ID')}/workers/subdomain",
+            headers={"Authorization": f"Bearer {env('CF_API_TOKEN')}"}, timeout=30))
         r.raise_for_status()
         _url_cache.append(f"https://{WORKER_NAME}.{r.json()['result']['subdomain']}.workers.dev")
     return _url_cache[0]
 
 
 def worker(method: str, path: str, body: dict | list | None = None):
-    r = requests.request(method, worker_url() + "/internal/" + path.lstrip("/"),
-                         headers={"X-Internal-Secret": internal_secret()}, json=body, timeout=30)
+    url = worker_url() + "/internal/" + path.lstrip("/")
+    r = with_retry(lambda: requests.request(method, url, headers={"X-Internal-Secret": internal_secret()},
+                                            json=body, timeout=30))
     if r.status_code == 404:
         return None
     r.raise_for_status()
@@ -59,7 +77,7 @@ def bot(method: str, files: dict | None = None, **params):
         data = {k: (json.dumps(v) if isinstance(v, (dict, list)) else v) for k, v in params.items()}
         r = requests.post(url, data=data, files=files, timeout=300)
     else:
-        r = requests.post(url, json=params, timeout=60)
+        r = with_retry(lambda: requests.post(url, json=params, timeout=60))
     out = r.json()
     if not out.get("ok"):
         raise RuntimeError(f"telegram {method}: {out.get('description')}")
@@ -70,15 +88,24 @@ def say(text: str, **extra):
     return bot("sendMessage", chat_id=env("ADMIN_CHAT_ID"), text=text, parse_mode="HTML", **extra)
 
 
+BOT_API_MAX_MB = 20     # the Bot API timed out uploading ~30-45 MB previews from GitHub; bigger files go via Telethon
+
+
 def send_video(path: Path, caption: str, buttons: list[list[dict]], reply_to: int | None = None, duration: float = 0,
                width: int = 1080, height: int = 1920):
-    """Bot API upload (up to 50 MB)."""
-    with open(path, "rb") as f:
-        params = dict(chat_id=env("ADMIN_CHAT_ID"), caption=caption, parse_mode="HTML", supports_streaming="true",
-                      width=width, height=height, duration=int(duration), reply_markup={"inline_keyboard": buttons})
-        if reply_to:
-            params["reply_to_message_id"] = reply_to
-        return bot("sendVideo", files={"video": (path.name, f, "video/mp4")}, **params)
+    """Small files: Bot API. Big files, or a Bot API upload that fails: Telethon (MTProto, up to 2 GB)."""
+    if path.stat().st_size / 1e6 > BOT_API_MAX_MB:
+        return send_video_big(path, caption, buttons, reply_to, duration, width, height)
+    try:
+        with open(path, "rb") as f:
+            params = dict(chat_id=env("ADMIN_CHAT_ID"), caption=caption, parse_mode="HTML", supports_streaming="true",
+                          width=width, height=height, duration=int(duration), reply_markup={"inline_keyboard": buttons})
+            if reply_to:
+                params["reply_to_message_id"] = reply_to
+            return bot("sendVideo", files={"video": (path.name, f, "video/mp4")}, **params)
+    except (requests.RequestException, RuntimeError) as e:
+        print(f"Bot API upload failed ({type(e).__name__}); retrying with Telethon")
+        return send_video_big(path, caption, buttons, reply_to, duration, width, height)
 
 
 def send_audio(path: Path, caption: str, buttons: list[list[dict]], reply_to: int | None = None, title: str = ""):
