@@ -19,7 +19,7 @@ from build_quran_db import canon  # noqa: E402
 
 DB = json.loads((ROOT / "data" / "quran.json").read_text(encoding="utf-8"))
 CHAPTERS = json.loads((ROOT / "data" / "chapters.json").read_text(encoding="utf-8"))
-MAX_LINE_LETTERS = 22      # base letters per line (diacritics not counted); fits ~900 px at 88 px
+MAX_LINE_LETTERS = {"vertical": 22, "horizontal": 36}   # base letters per line (diacritics not counted)
 LEAD_S = 0.15              # show a line this much before its first word is heard
 AR_DIGITS = "٠١٢٣٤٥٦٧٨٩"
 
@@ -41,10 +41,10 @@ def display_words(key: str) -> tuple[list[str], str]:
     return words, number
 
 
-def split_lines(words: list[str]) -> list[tuple[int, int]]:
-    """Word index ranges [i, j) of lines, balanced so no line exceeds MAX_LINE_LETTERS when possible."""
+def split_lines(words: list[str], max_letters: int = 22) -> list[tuple[int, int]]:
+    """Word index ranges [i, j) of lines, balanced so no line exceeds max_letters when possible."""
     total = sum(letters(w) for w in words)
-    n_lines = max(1, -(-total // MAX_LINE_LETTERS))
+    n_lines = max(1, -(-total // max_letters))
     target = total / n_lines
     lines, start, acc = [], 0, 0
     for i, w in enumerate(words):
@@ -57,7 +57,7 @@ def split_lines(words: list[str]) -> list[tuple[int, int]]:
     return lines
 
 
-def build_segments(surah: int, result: dict[int, list], duration_s: float) -> list[dict]:
+def build_segments(surah: int, result: dict[int, list], duration_s: float, max_letters: int = 22) -> list[dict]:
     """One segment per line shown, in the order heard. A repeated passage shows its line again."""
     occ = []  # (ayah, word_index0, start_s, end_s, conf)
     for ayah in sorted(result):
@@ -75,7 +75,7 @@ def build_segments(surah: int, result: dict[int, list], duration_s: float) -> li
             scale = len(words) / n_aligned
         else:
             scale = 1.0
-        layout[ayah] = {"words": words, "number": number, "lines": split_lines(words), "scale": scale,
+        layout[ayah] = {"words": words, "number": number, "lines": split_lines(words, max_letters), "scale": scale,
                         "en": DB[key]["en"], "tafsir": DB[key]["tafsir"], "tafsir_of": DB[key].get("tafsir_of")}
 
     def line_of(ayah: int, wi: int) -> int:
@@ -124,7 +124,8 @@ def probe_duration(path: Path) -> float:
 
 def make_job(job: str, source: Path, start_s: float, end_s: float, background: Path | None, surah: int,
              result: dict[int, list], confidence: float, style: str = "C",
-             reciter: str = "القارئ خالد البلوشي", handle: str = "@khalid_albaloushi_") -> Path:
+             reciter: str = "القارئ خالد البلوشي", handle: str = "@khalid_albaloushi_",
+             layout: str = "vertical") -> Path:
     """Cut the audio, copy the background, write props.json. `result` times are relative to start_s (ms)."""
     job_dir = ROOT / "template" / "public" / "jobs" / job
     job_dir.mkdir(parents=True, exist_ok=True)
@@ -139,7 +140,7 @@ def make_job(job: str, source: Path, start_s: float, end_s: float, background: P
         bg_out = job_dir / ("bg" + background.suffix.lower())
         shutil.copyfile(background, bg_out)
     duration = probe_duration(audio_out)
-    segments = build_segments(surah, result, duration)
+    segments = build_segments(surah, result, duration, MAX_LINE_LETTERS[layout])
     ayahs = sorted(result)
     props = {
         "job": job,
@@ -148,6 +149,7 @@ def make_job(job: str, source: Path, start_s: float, end_s: float, background: P
         "backgroundDuration": probe_duration(bg_out) if bg_out else 0,
         "durationSec": round(duration, 3),
         "style": style,
+        "layout": layout,
         "surah": {"number": surah, "ar": CHAPTERS[str(surah)]["ar"], "en": CHAPTERS[str(surah)]["en"]},
         "range": [ayahs[0], ayahs[-1]],
         "reciter": reciter,

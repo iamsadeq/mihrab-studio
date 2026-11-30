@@ -2,6 +2,75 @@
 
 **Goal:** one finished recitation reel a day, posted to Instagram Reels and YouTube Shorts. A human approves every reel before it goes live.
 
+## v4 design (2026-11-30, from the user's notes). Built 2026-11-30; tested locally, see the README
+
+### 1. Subtitles: English only
+- The default style becomes **A**: Arabic ayah plus the English line. The Arabic tafsir is dropped.
+- With the tafsir gone, the English gets more room and a larger font.
+
+### 2. Safe zone (1080×1920 Reels guide)
+The guide's unsafe areas:
+- the top 220 px;
+- the bottom 450 px;
+- 35 px on the right;
+- a 100 px button column on the right from about y=1130 down.
+
+Template fixes:
+- Surah name: from y=170 down to about y=250.
+- Content column: x 100–980, so no line can reach the buttons.
+- Reciter name stays at y 1290–1410, which is already safe.
+
+### 3. Long recordings: ask for the format
+When a recording is **longer than 90 s** (Telegram already reports the duration), the bot asks:
+- 📱 **Reels / Shorts:** the best 30–60 s parts, one per day. This is today's flow.
+- 🎬 **One vertical video up to 3 min:** for recordings of 1.5–3 min. Both Reels and Shorts allow up to 3 min.
+- 🖥 **Full horizontal video (16:9):** the whole recitation as a YouTube video. A new `QuranLong` composition at 1920×1080. The description gets automatic **chapters**, one per ayah, from the word timings, which also helps search. Instagram crops landscape video, so Instagram gets reels cut from the same recording instead.
+- **Both:** the horizontal video for YouTube plus reels.
+
+Render cost: a 12-minute horizontal video takes roughly 20–40 minutes on a GitHub runner. That fits the free limit (6 h per job). The job timeout goes up for this format.
+
+### 4. Captions, per platform, made at render time and shown in the preview
+| Platform | What |
+|---|---|
+| Instagram Reels | Hook line, surah and ayahs (Arabic + English), the English of the first ayah, 3–5 hashtags, credits |
+| YouTube Shorts | Title ≤ 100 characters with #shorts, description, tags |
+| YouTube long video | Title, description with **ayah chapters** (00:00 1, 00:07 2, …), tags |
+
+- The LLM writes only the hook line and suggests hashtags.
+- Quran text and translation always come from the database.
+- An LLM line is dropped if it looks like a quoted ayah.
+- You can change any caption by chat before approving (see 5).
+
+### 5. LLM chat in the bot (OpenRouter, cheap model)
+Free text goes to the Worker, then to OpenRouter with a fixed list of **tools**. The model returns one action as JSON, and the Worker runs it. Examples:
+- "make the caption shorter / add a sentence about patience" → `edit_caption(reel, text)`
+- "post this one tomorrow at 21:00" / "post it now" → `schedule(reel, time)` / `post_now(reel)`
+- "make 55:20–25 from the Ar-Rahman recording" → `render(job, from, to)`
+- "change the daily time to 19:00" → `set_post_time`
+- "what's in the queue?" / "why was the last one late?" → read-only answers
+
+**Safety:**
+- Any action that posts, deletes or changes the schedule asks for confirmation with a button first.
+- The model never writes Quran text or translation.
+- It answers in the language you write in (Turkish, Arabic or English).
+- Only ADMIN_CHAT_ID is served.
+
+### 6. Automatic publishing after ✅
+1. ✅ puts the reel in the queue, with its captions already made.
+2. Every day at the post time, the Worker cron hands the next reel to `publish.yml`:
+   - Instagram (resumable upload);
+   - YouTube (Data API).
+   - Each platform is posted only once and retried if it fails.
+3. The bot reports back with the links. When 3 or fewer reels are left, it asks for more recordings.
+
+Things you need before this works:
+- **Instagram:** the reciter's account must be **Business or Creator**. Then:
+  - The account owner must authorise our Meta app: as an app tester while the app is in development mode, or through app review.
+  - The long-lived token lasts 60 days, so `publish.yml` will refresh it automatically.
+- **YouTube:** uploads from an **unverified** Google API project are locked to **private**. To post publicly, the project must pass YouTube's free API compliance audit, which takes days to weeks.
+  - Until then: upload as private and publish by hand in YouTube Studio.
+  - Or the reciter adds the user as a channel manager and we apply for the audit in parallel.
+
 ## How it works for the user
 You only talk to a **private Telegram bot**. No website, no folders.
 

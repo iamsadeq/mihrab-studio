@@ -20,6 +20,7 @@ export type ReelProps = {
   backgroundDuration: number;
   durationSec: number;
   style: "A" | "B" | "C"; // A English, B Arabic tafsir, C both
+  layout?: "vertical" | "horizontal"; // 1080x1920 reel / 1920x1080 YouTube video
   surah: { number: number; ar: string; en: string };
   range: [number, number];
   reciter: string;

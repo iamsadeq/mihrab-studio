@@ -21,6 +21,16 @@ const { fontFamily: NASKH } = loadNaskh("normal", { weights: ["400", "500"], sub
 const { fontFamily: RUQAA } = loadRuqaa("normal", { weights: ["400", "700"], subsets: ["arabic"] });
 
 const GOLD = "#F1D48A";
+
+// Vertical follows the 1080x1920 Reels safe zone: nothing in the top 220 px or bottom 450 px,
+// and the column stays left of the like/comment buttons (x <= 980).
+const LAYOUTS = {
+  vertical: { surahTop: 250, side: 100, centerTop: 560, centerH: 720, ayahMinH: 320, fitW: 860, maxAyah: 112,
+    en: 46, enLong: 38, reciterTop: 1290, handleTop: 1380, surahSize: 64, reciterSize: 58 },
+  horizontal: { surahTop: 60, side: 220, centerTop: 210, centerH: 640, ayahMinH: 300, fitW: 1380, maxAyah: 118,
+    en: 42, enLong: 36, reciterTop: 880, handleTop: 965, surahSize: 58, reciterSize: 52 },
+} as const;
+type Layout = (typeof LAYOUTS)[keyof typeof LAYOUTS];
 const EASE = Easing.bezier(0.16, 1, 0.3, 1);
 const AR_TO_EN = (s: string) => s.replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)));
 
@@ -66,11 +76,11 @@ const AyahNumber: React.FC<{ n: string; size: number }> = ({ n, size }) => (
   </span>
 );
 
-const AyahLine: React.FC<{ seg: Segment; t: number }> = ({ seg, t }) => {
+const AyahLine: React.FC<{ seg: Segment; t: number; L: Layout }> = ({ seg, t, L }) => {
   const text = seg.words.map((w) => w.t).join(" ") + (seg.number ? " ۝۝" : "");
-  // measured with the loaded Quran font; 880 px leaves a safe margin inside the 960 px column
-  const fitted = fitText({ text, withinWidth: 880, fontFamily: "UthmanicHafs" }).fontSize;
-  const size = Math.round(Math.min(116, Math.max(60, fitted)));
+  // measured with the loaded Quran font, with a margin inside the column
+  const fitted = fitText({ text, withinWidth: L.fitW, fontFamily: "UthmanicHafs" }).fontSize;
+  const size = Math.round(Math.min(L.maxAyah, Math.max(58, fitted)));
   const appear = fade(t, seg.start, seg.end);
   return (
     <div
@@ -124,6 +134,7 @@ export const QuranReel: React.FC<ReelProps> = (props) => {
   const block = ayahBlocks(props.segments).find((b) => t >= b.start && t < b.end);
   const showEn = props.style !== "B";
   const showTafsir = props.style !== "A";
+  const L = LAYOUTS[props.layout ?? "vertical"];
   const intro = interpolate(frame, [0, 0.8 * fps], [0, 1], {
     extrapolateLeft: "clamp",
     extrapolateRight: "clamp",
@@ -146,7 +157,8 @@ export const QuranReel: React.FC<ReelProps> = (props) => {
             src={staticFile(props.background)}
             loop
             muted
-            style={{ width: "100%", height: "100%", objectFit: "cover" }}
+            objectFit="cover"
+            style={{ width: "100%", height: "100%" }}
           />
         ) : (
           <AbsoluteFill
@@ -167,8 +179,8 @@ export const QuranReel: React.FC<ReelProps> = (props) => {
 
       <AbsoluteFill style={{ opacity: intro * outro }}>
         {/* top: surah name + handle */}
-        <div style={{ position: "absolute", top: 170, width: "100%", textAlign: "center" }}>
-          <div dir="rtl" style={{ fontFamily: RUQAA, fontSize: 64, color: GOLD, lineHeight: 1.2 }}>
+        <div style={{ position: "absolute", top: L.surahTop, width: "100%", textAlign: "center" }}>
+          <div dir="rtl" style={{ fontFamily: RUQAA, fontSize: L.surahSize, color: GOLD, lineHeight: 1.2 }}>
             سورة {props.surah.ar}
           </div>
           <div
@@ -190,18 +202,18 @@ export const QuranReel: React.FC<ReelProps> = (props) => {
         <div
           style={{
             position: "absolute",
-            top: 540,
-            left: 60,
-            right: 60,
-            height: 760,
+            top: L.centerTop,
+            left: L.side,
+            right: L.side,
+            height: L.centerH,
             display: "flex",
             flexDirection: "column",
             alignItems: "center",
             justifyContent: "flex-start",
           }}
         >
-          <div style={{ minHeight: 330, display: "flex", alignItems: "center", justifyContent: "center", width: "100%" }}>
-            {seg ? <AyahLine key={`${seg.ayah}-${seg.line}-${seg.start}`} seg={seg} t={t} /> : null}
+          <div style={{ minHeight: L.ayahMinH, display: "flex", alignItems: "center", justifyContent: "center", width: "100%" }}>
+            {seg ? <AyahLine key={`${seg.ayah}-${seg.line}-${seg.start}`} seg={seg} t={t} L={L} /> : null}
           </div>
           {block ? (
             <div style={{ opacity: fade(t, block.start, block.end, 0.5, 0.3), width: "100%", textAlign: "center" }}>
@@ -210,7 +222,7 @@ export const QuranReel: React.FC<ReelProps> = (props) => {
                   style={{
                     fontFamily: INTER,
                     fontWeight: 500,
-                    fontSize: block.seg.en.length > 140 ? 34 : 40,
+                    fontSize: block.seg.en.length > 140 ? L.enLong : L.en,
                     lineHeight: 1.38,
                     color: "rgba(255,255,255,0.93)",
                     textShadow: "0 2px 14px rgba(0,0,0,0.7)",
@@ -250,7 +262,7 @@ export const QuranReel: React.FC<ReelProps> = (props) => {
         <div
           style={{
             position: "absolute",
-            top: 1290,
+            top: L.reciterTop,
             width: "100%",
             display: "flex",
             alignItems: "center",
@@ -259,7 +271,7 @@ export const QuranReel: React.FC<ReelProps> = (props) => {
           }}
         >
           <div style={{ width: 90, height: 2, background: `linear-gradient(90deg, transparent, ${GOLD})` }} />
-          <div dir="rtl" style={{ fontFamily: RUQAA, fontWeight: 700, fontSize: 58, color: "white", lineHeight: 1.3 }}>
+          <div dir="rtl" style={{ fontFamily: RUQAA, fontWeight: 700, fontSize: L.reciterSize, color: "white", lineHeight: 1.3 }}>
             {props.reciter}
           </div>
           <div style={{ width: 90, height: 2, background: `linear-gradient(270deg, transparent, ${GOLD})` }} />
@@ -267,7 +279,7 @@ export const QuranReel: React.FC<ReelProps> = (props) => {
         <div
           style={{
             position: "absolute",
-            top: 1380,
+            top: L.handleTop,
             width: "100%",
             textAlign: "center",
             fontFamily: INTER,

@@ -1,15 +1,19 @@
 // Mihrab bot: the Telegram side of the Quran recitation reel maker.
 //
-// - You send a recording → a job is stored in KV and GitHub Actions (render.yml) is started.
-// - The Action sends the preview back with buttons. Taps arrive here:
-//     ✅ approve → queue · 🔁 new background · ✂️ other part · ❌ reject
-// - Every day (cron) the next approved reel is handed to publish.yml.
-// - A video sent with the caption "bg" (or one with no recitation, via its button) joins the background library.
+// - Send a recording → job in KV → GitHub Actions render.yml. Recordings over 90 s ask for a format first:
+//   📱 parts (Reels/Shorts) · 🎬 one vertical video ≤ 3 min · 🖥 horizontal YouTube video · 📱+🖥 both.
+// - The preview comes back with buttons: ✅ approve · ❌ reject · 🔁 new background · ✂️ other part.
+// - ✅ gives the reel the next free daily slot. Every 15 min the cron hands due reels to publish.yml.
+// - Free text goes to an LLM (OpenRouter) that turns it into ONE action. Anything that posts, removes or
+//   reschedules asks for a ✅ first. The LLM never writes Quran text.
+// - A video with the caption "bg" (or one with no recitation, via its button) joins the background library.
 //
 // Only ADMIN_CHAT_ID can use it. GitHub Actions talks back through /internal/* with INTERNAL_SECRET.
-// Media stays in Telegram; KV holds only small JSON state.
 
 const MEDIA_KINDS = ["audio", "voice", "video", "video_note", "document"];
+const ASK_FORMAT_OVER_S = 90;
+const MAX_VERTICAL_S = 180;
+const DEFAULT_SETTINGS = { style: "A", post_hour: 18, post_minute: 0, tz_offset_min: 240, tz_label: "Dubai" };
 
 export default {
   async fetch(request, env) {
@@ -19,8 +23,7 @@ export default {
         if (request.headers.get("X-Telegram-Bot-Api-Secret-Token") !== env.WEBHOOK_SECRET) {
           return new Response("forbidden", { status: 403 });
         }
-        const update = await request.json();
-        await handleUpdate(update, env);
+        await handleUpdate(await request.json(), env);
         return new Response("ok");
       }
       if (url.pathname.startsWith("/internal/")) {
@@ -37,7 +40,7 @@ export default {
   },
 
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(dailyPost(env));
+    ctx.waitUntil(tick(env));
   },
 };
 
@@ -55,7 +58,7 @@ async function tg(env, method, body) {
 }
 
 const say = (env, text, extra = {}) =>
-  tg(env, "sendMessage", { chat_id: env.ADMIN_CHAT_ID, text, parse_mode: "HTML", ...extra });
+  tg(env, "sendMessage", { chat_id: env.ADMIN_CHAT_ID, text, parse_mode: "HTML", disable_web_page_preview: true, ...extra });
 
 async function handleUpdate(update, env) {
   if (update.callback_query) return handleButton(update.callback_query, env);
@@ -69,9 +72,10 @@ async function handleUpdate(update, env) {
   if (text.startsWith("/start") || text.startsWith("/help")) return say(env, HELP);
   if (text.startsWith("/queue")) return showQueue(env);
   if (text.startsWith("/bgs")) return showBackgrounds(env);
+  if (text.startsWith("/settings")) return showSettings(env);
 
   const kind = MEDIA_KINDS.find((k) => msg[k]);
-  if (!kind) return say(env, "Send me a recitation (voice note, audio or video). /help");
+  if (!kind) return text ? chat(env, text) : null;
   const media = msg[kind];
   if (kind === "document" && !/^(audio|video)\//.test(media.mime_type || "")) {
     return say(env, "That file is not audio or video.");
@@ -84,42 +88,58 @@ async function handleUpdate(update, env) {
   }
 
   const id = newId();
+  const duration = media.duration || null;
   const job = {
-    id,
-    chat_id: msg.chat.id,
-    msg_id: msg.message_id,
-    kind,
+    id, chat_id: msg.chat.id, msg_id: msg.message_id, kind,
     file_name: media.file_name || `${kind}.${kind === "voice" ? "ogg" : "mp4"}`,
-    size: media.file_size || 0,
-    duration: media.duration || null,
-    status: "queued",
-    created: new Date().toISOString(),
-    windows: null,
-    next_window: 0,
-    reels: [],
+    size: media.file_size || 0, duration, status: "queued", created: new Date().toISOString(),
+    windows: null, next_window: 0, reels: [],
   };
+  const long = duration ? duration > ASK_FORMAT_OVER_S : job.size > 6e6;
+  if (long) {
+    job.status = "awaiting_format";
+    await putJSON(env, `job:${id}`, job);
+    await putJSON(env, "last_job", id);
+    const rows = [[{ text: "📱 Reels / Shorts (best parts)", callback_data: `fmt:${id}:parts` }]];
+    if (!duration || duration <= MAX_VERTICAL_S + 5) rows.push([{ text: "🎬 One vertical video (≤ 3 min)", callback_data: `fmt:${id}:vertical_full` }]);
+    rows.push([{ text: "🖥 Horizontal video (YouTube)", callback_data: `fmt:${id}:long` }]);
+    rows.push([{ text: "📱 + 🖥 Both", callback_data: `fmt:${id}:both` }]);
+    const mins = duration ? ` (${Math.floor(duration / 60)}:${String(duration % 60).padStart(2, "0")})` : "";
+    return say(env, `This recording is longer than 1.5 minutes${mins}. What should I make?`, {
+      reply_to_message_id: msg.message_id, reply_markup: { inline_keyboard: rows },
+    });
+  }
   await putJSON(env, `job:${id}`, job);
-  const ok = await dispatch(env, "render", { job_id: id, action: "new" });
-  await say(
-    env,
-    ok
-      ? "⏳ Got it. Finding the surah and ayahs, then making the reel. The preview arrives in about 3–6 minutes."
-      : "⚠️ Could not start the render on GitHub. Check GH_TOKEN and GH_REPO.",
-    { reply_to_message_id: msg.message_id },
-  );
+  await putJSON(env, "last_job", id);
+  const ok = await dispatch(env, "render", { job_id: id, action: "new", format: "vertical_full" });
+  await say(env, ok ? "⏳ Got it. Finding the surah and ayahs, then making the reel. The preview arrives in about 3–6 minutes."
+    : "⚠️ Could not start the render on GitHub. Check GH_TOKEN and GH_REPO.", { reply_to_message_id: msg.message_id });
 }
 
 async function handleButton(cq, env) {
   if (String(cq.message?.chat?.id) !== String(env.ADMIN_CHAT_ID)) return;
-  const [action, id] = (cq.data || "").split(":");
+  const [action, id, extra] = (cq.data || "").split(":");
   const answer = (text) => tg(env, "answerCallbackQuery", { callback_query_id: cq.id, text });
-  const setButtons = (rows) =>
-    tg(env, "editMessageReplyMarkup", {
-      chat_id: cq.message.chat.id,
-      message_id: cq.message.message_id,
-      reply_markup: { inline_keyboard: rows },
-    });
+  const setButtons = (rows) => tg(env, "editMessageReplyMarkup", {
+    chat_id: cq.message.chat.id, message_id: cq.message.message_id, reply_markup: { inline_keyboard: rows },
+  });
+  if (action === "noop") return answer("");
 
+  if (action === "fmt") {
+    const job = await getJSON(env, `job:${id}`);
+    if (!job) return answer("Not found");
+    const formats = extra === "both" ? ["parts", "long"] : [extra];
+    let ok = true;
+    for (const f of formats) ok = (await dispatch(env, "render", { job_id: id, action: "new", format: f })) && ok;
+    job.status = "queued";
+    job.format_choice = extra;
+    await putJSON(env, `job:${id}`, job);
+    const label = { parts: "📱 Reels / Shorts", vertical_full: "🎬 One vertical video", long: "🖥 Horizontal video", both: "📱 + 🖥 Both" }[extra];
+    await setButtons([[{ text: `${label} · rendering…`, callback_data: "noop:0" }]]);
+    const eta = formats.includes("long") ? "The horizontal video takes longer: roughly half its length, plus a few minutes." : "About 3–6 minutes.";
+    await say(env, ok ? `⏳ ${eta}` : "⚠️ Could not start the render on GitHub.");
+    return answer("Started");
+  }
   if (action === "addbg") {
     const job = await getJSON(env, `job:${id}`);
     if (!job) return answer("Not found");
@@ -127,29 +147,34 @@ async function handleButton(cq, env) {
     await setButtons([[{ text: `🎞 Added (${n} clips)`, callback_data: "noop:0" }]]);
     return answer("Added to backgrounds");
   }
-  if (action === "noop") return answer("");
+  if (action === "cf" || action === "cx") {
+    const pending = await getJSON(env, `pending:${id}`);
+    await env.STATE.delete(`pending:${id}`);
+    if (!pending) {
+      await setButtons([]);
+      return answer("This request has expired");
+    }
+    if (action === "cx") {
+      await setButtons([[{ text: "✖️ Cancelled", callback_data: "noop:0" }]]);
+      return answer("Cancelled");
+    }
+    const result = await execute(env, pending.action, pending.args, true);
+    await setButtons([[{ text: "✅ Done", callback_data: "noop:0" }]]);
+    await say(env, result);
+    return answer("Done");
+  }
 
   const reel = await getJSON(env, `reel:${id}`);
   if (!reel) return answer("This reel is no longer stored.");
-
   if (action === "ok") {
     if (reel.status === "approved") return answer("Already in the queue");
-    const queue = (await getJSON(env, "queue")) || [];
-    queue.push(id);
-    await putJSON(env, "queue", queue);
-    reel.status = "approved";
-    reel.approved = new Date().toISOString();
-    await putJSON(env, `reel:${id}`, reel);
-    const day = postDate(queue.length);
-    await setButtons([[{ text: `✅ Queued #${queue.length} · posts ${day}`, callback_data: "noop:0" }, { text: "↩️ Undo", callback_data: `undo:${id}` }]]);
-    return answer(`Queued #${queue.length}, posts ${day} at ${env.POST_HOUR_LABEL}`);
+    const when = await approve(env, reel);
+    await setButtons([[{ text: `✅ Queued · posts ${fmtLocal(when, await settings(env))}`, callback_data: "noop:0" }, { text: "↩️ Undo", callback_data: `undo:${id}` }]]);
+    return answer(`Queued. Posts ${fmtLocal(when, await settings(env))}`);
   }
   if (action === "undo") {
-    const queue = ((await getJSON(env, "queue")) || []).filter((r) => r !== id);
-    await putJSON(env, "queue", queue);
-    reel.status = "preview";
-    await putJSON(env, `reel:${id}`, reel);
-    await setButtons(reviewButtons(id));
+    await unqueue(env, reel);
+    await setButtons(reviewButtons(id, reel.format));
     return answer("Removed from the queue");
   }
   if (action === "no") {
@@ -159,7 +184,7 @@ async function handleButton(cq, env) {
     return answer("Rejected");
   }
   if (action === "bg" || action === "nx") {
-    const ok = await dispatch(env, "render", { job_id: reel.job, action: action === "bg" ? "newbg" : "other", reel_id: id });
+    const ok = await dispatch(env, "render", { job_id: reel.job, action: action === "bg" ? "newbg" : "other", reel_id: id, format: reel.format || "parts" });
     if (action === "bg") {
       reel.status = "replaced";
       await putJSON(env, `reel:${id}`, reel);
@@ -170,25 +195,123 @@ async function handleButton(cq, env) {
   return answer("");
 }
 
-const reviewButtons = (id) => [
-  [{ text: "✅ Approve", callback_data: `ok:${id}` }, { text: "❌ Reject", callback_data: `no:${id}` }],
-  [{ text: "🔁 New background", callback_data: `bg:${id}` }, { text: "✂️ Other part", callback_data: `nx:${id}` }],
-];
+const reviewButtons = (id, format) => {
+  const rows = [[{ text: "✅ Approve", callback_data: `ok:${id}` }, { text: "❌ Reject", callback_data: `no:${id}` }],
+    [{ text: "🔁 New background", callback_data: `bg:${id}` }]];
+  if ((format || "parts") === "parts") rows[1].push({ text: "✂️ Other part", callback_data: `nx:${id}` });
+  return rows;
+};
+
+// ───────────────────────────── queue + schedule ─────────────────────────────
+
+async function settings(env) {
+  return { ...DEFAULT_SETTINGS, ...((await getJSON(env, "settings")) || {}) };
+}
+
+/** Local wall time ↔ UTC, with a fixed offset (Dubai has no daylight saving). */
+const toLocal = (date, s) => new Date(date.getTime() + s.tz_offset_min * 60000);
+const fromLocalParts = (y, m, d, hh, mm, s) => new Date(Date.UTC(y, m, d, hh, mm) - s.tz_offset_min * 60000);
+const localDay = (date, s) => toLocal(date, s).toISOString().slice(0, 10);
+
+function fmtLocal(iso, s) {
+  const d = toLocal(new Date(iso), s);
+  const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  return `${days[d.getUTCDay()]} ${String(d.getUTCDate()).padStart(2, "0")}/${String(d.getUTCMonth() + 1).padStart(2, "0")} ${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`;
+}
+
+async function queueReels(env) {
+  const ids = (await getJSON(env, "queue")) || [];
+  const reels = [];
+  for (const id of ids) {
+    const r = await getJSON(env, `reel:${id}`);
+    if (r) reels.push(r);
+  }
+  return reels.sort((a, b) => (a.scheduled_at || "").localeCompare(b.scheduled_at || ""));
+}
+
+async function nextFreeSlot(env, excludeId = null) {
+  const s = await settings(env);
+  const taken = new Set((await queueReels(env)).filter((r) => r.id !== excludeId && r.scheduled_at).map((r) => localDay(new Date(r.scheduled_at), s)));
+  const now = new Date();
+  const local = toLocal(now, s);
+  for (let i = 0; i < 400; i++) {
+    const slot = fromLocalParts(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate() + i, s.post_hour, s.post_minute, s);
+    if (slot.getTime() < now.getTime() + 10 * 60000) continue;
+    if (!taken.has(localDay(slot, s))) return slot.toISOString();
+  }
+  return new Date(now.getTime() + 86400000).toISOString();
+}
+
+async function approve(env, reel, when = null) {
+  const queue = (await getJSON(env, "queue")) || [];
+  if (!queue.includes(reel.id)) queue.push(reel.id);
+  await putJSON(env, "queue", queue);
+  reel.status = "approved";
+  reel.approved = reel.approved || new Date().toISOString();
+  reel.scheduled_at = when || (await nextFreeSlot(env, reel.id));
+  reel.custom_time = !!when;          // chosen by chat: keeps its time when the daily slot moves
+  reel.attempts = 0;
+  await putJSON(env, `reel:${reel.id}`, reel);
+  return reel.scheduled_at;
+}
+
+async function unqueue(env, reel) {
+  const queue = ((await getJSON(env, "queue")) || []).filter((r) => r !== reel.id);
+  await putJSON(env, "queue", queue);
+  reel.status = "preview";
+  delete reel.scheduled_at;
+  await putJSON(env, `reel:${reel.id}`, reel);
+}
+
+/** Every 15 minutes: hand due reels to publish.yml; once a day, remind when the queue runs low. */
+async function tick(env) {
+  const s = await settings(env);
+  const now = new Date();
+  for (const r of await queueReels(env)) {
+    if (r.status === "publishing" && now - new Date(r.publishing_since) > 2 * 3600000) r.status = "approved"; // job died
+    const due = ["approved", "partly_posted"].includes(r.status) && r.scheduled_at && new Date(r.scheduled_at) <= now;
+    if (!due) continue;
+    if ((r.attempts || 0) >= 3) {
+      r.status = "failed";
+      await putJSON(env, `reel:${r.id}`, r);
+      await unqueue(env, { ...r, status: "failed" });
+      await say(env, `⚠️ Surah ${r.surah_en} ${r.surah}:${r.from}–${r.to} failed to post 3 times and left the queue. Check the publish log.`);
+      continue;
+    }
+    r.status = "publishing";
+    r.publishing_since = now.toISOString();
+    r.attempts = (r.attempts || 0) + 1;
+    await putJSON(env, `reel:${r.id}`, r);
+    if (!(await dispatch(env, "publish", { reel_id: r.id }))) {
+      r.status = "approved";
+      await putJSON(env, `reel:${r.id}`, r);
+    }
+  }
+  const local = toLocal(now, s);
+  const minutesFromPost = (local.getUTCHours() * 60 + local.getUTCMinutes()) - (s.post_hour * 60 + s.post_minute);
+  if (minutesFromPost >= 0 && minutesFromPost < 15) {
+    const left = (await queueReels(env)).filter((r) => r.status === "approved").length;
+    if (left === 0) await say(env, "📭 The queue is empty. Send a recording to make reels.");
+    else if (left <= 3) await say(env, `ℹ️ Only ${left} reel(s) left in the queue. Send more recordings.`);
+  }
+}
 
 async function showQueue(env) {
-  const queue = (await getJSON(env, "queue")) || [];
-  if (!queue.length) return say(env, "The queue is empty. Send a recording to make reels.");
-  const lines = [];
-  for (let i = 0; i < queue.length; i++) {
-    const r = await getJSON(env, `reel:${queue[i]}`);
-    lines.push(`${i + 1}. ${postDate(i + 1)} · ${r ? `Surah ${r.surah_en} ${r.surah}:${r.from}–${r.to}` : queue[i]}`);
-  }
-  return say(env, `<b>Posting queue</b> (daily at ${env.POST_HOUR_LABEL} ${env.TIMEZONE_LABEL})\n${lines.join("\n")}`);
+  const s = await settings(env);
+  const reels = await queueReels(env);
+  if (!reels.length) return say(env, "The queue is empty. Send a recording to make reels.");
+  const lines = reels.map((r, i) => `${i + 1}. ${r.scheduled_at ? fmtLocal(r.scheduled_at, s) : "?"} · ${r.format === "long" ? "🖥" : "📱"} Surah ${r.surah_en} ${r.surah}:${r.from}–${r.to}${r.status !== "approved" ? ` (${r.status})` : ""}`);
+  return say(env, `<b>Posting queue</b> (${s.tz_label} time)\n${lines.join("\n")}`);
 }
 
 async function showBackgrounds(env) {
   const bgs = (await getJSON(env, "bgs")) || [];
   return say(env, `🎞 ${bgs.length} background clips. Add one: send a video with the caption <code>bg</code>.`);
+}
+
+async function showSettings(env) {
+  const s = await settings(env);
+  return say(env, `<b>Settings</b>\nDaily post: ${String(s.post_hour).padStart(2, "0")}:${String(s.post_minute).padStart(2, "0")} ${s.tz_label}\nSubtitles: ${s.style === "A" ? "English" : s.style === "C" ? "English + Arabic tafsir" : "Arabic tafsir"}\nChat: ${env.OPENROUTER_API_KEY ? "on" : "off (no OPENROUTER_API_KEY)"}`);
 }
 
 async function addBackground(env, { chat_id, msg_id, media, name }) {
@@ -200,29 +323,182 @@ async function addBackground(env, { chat_id, msg_id, media, name }) {
   return bgs.length;
 }
 
-// ───────────────────────────── daily post ─────────────────────────────
+// ───────────────────────────── LLM chat ─────────────────────────────
 
-async function dailyPost(env) {
-  const queue = (await getJSON(env, "queue")) || [];
-  if (!queue.length) {
-    await say(env, "📭 Nothing to post today: the queue is empty. Send a recording to make reels.");
-    return;
+const TOOLS = [
+  fn("edit_caption", "Replace a caption of a reel. Write the full new text. Never write Quran verses or their translation; keep the surah/ayah line and credits from the old caption unless asked.", {
+    reel_id: { type: "string" }, field: { type: "string", enum: ["ig_caption", "yt_title", "yt_description"] }, text: { type: "string" },
+  }, ["reel_id", "field", "text"]),
+  fn("schedule_reel", "Post an approved (or preview) reel at a specific local date and time.", {
+    reel_id: { type: "string" }, local_datetime: { type: "string", description: "YYYY-MM-DD HH:MM in the user's local time" },
+  }, ["reel_id", "local_datetime"]),
+  fn("post_now", "Post a reel right away.", { reel_id: { type: "string" } }, ["reel_id"]),
+  fn("unqueue", "Remove a reel from the posting queue.", { reel_id: { type: "string" } }, ["reel_id"]),
+  fn("set_post_time", "Change the daily posting time (local).", { hour: { type: "integer" }, minute: { type: "integer" } }, ["hour", "minute"]),
+  fn("render_range", "Make a new video from specific ayahs of an analysed recording.", {
+    job_id: { type: "string" }, from: { type: "integer" }, to: { type: "integer" },
+    format: { type: "string", enum: ["parts", "vertical_full", "long"], description: "vertical_full = one vertical reel; long = horizontal YouTube video" },
+  }, ["from", "to"]),
+  fn("render_next_part", "Make the next 30–60 s part of a recording.", { job_id: { type: "string" } }, []),
+  fn("set_style", "Subtitles: A = English only, C = English + Arabic tafsir.", { style: { type: "string", enum: ["A", "C"] } }, ["style"]),
+  fn("reply", "Answer a question or explain something. Use for anything that is not one of the actions.", { text: { type: "string" } }, ["text"]),
+];
+const CONFIRM = new Set(["schedule_reel", "post_now", "unqueue", "set_post_time"]);
+
+function fn(name, description, properties, required) {
+  return { type: "function", function: { name, description, parameters: { type: "object", properties, required } } };
+}
+
+async function chat(env, text) {
+  if (!env.OPENROUTER_API_KEY) {
+    return say(env, "Chat commands are off: add the OPENROUTER_API_KEY secret and re-run the bot workflow. Buttons and /queue still work.");
   }
-  const id = queue[0];
-  const ok = await dispatch(env, "publish", { reel_id: id });
-  if (!ok) await say(env, "⚠️ Could not start today's post on GitHub.");
-  // publish.yml removes the reel from the queue once it is posted (PATCH /internal/reel + queue pop)
-  if (queue.length <= 3) await say(env, `ℹ️ Only ${queue.length} reel(s) left in the queue after today's. Send more recordings.`);
+  const s = await settings(env);
+  const history = (await getJSON(env, "chat")) || [];
+  const context = await chatContext(env, s);
+  const messages = [
+    { role: "system", content: SYSTEM_PROMPT + "\n\nCURRENT STATE (JSON):\n" + JSON.stringify(context) },
+    ...history.slice(-6),
+    { role: "user", content: text },
+  ];
+  let call;
+  try {
+    const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+      method: "POST",
+      headers: { authorization: `Bearer ${env.OPENROUTER_API_KEY}`, "content-type": "application/json" },
+      body: JSON.stringify({ model: env.OPENROUTER_MODEL || "google/gemini-2.5-flash", messages, tools: TOOLS, tool_choice: "auto", temperature: 0.2 }),
+    });
+    const data = await res.json();
+    const m = data.choices?.[0]?.message;
+    const tc = m?.tool_calls?.[0];
+    call = tc ? { name: tc.function.name, args: JSON.parse(tc.function.arguments || "{}") } : { name: "reply", args: { text: m?.content || "Sorry, I didn't get that." } };
+  } catch (e) {
+    console.error("llm", e);
+    return say(env, "⚠️ The chat model did not answer. Try again, or use the buttons.");
+  }
+  await putJSON(env, "chat", [...history, { role: "user", content: text }, { role: "assistant", content: `[${call.name}] ${JSON.stringify(call.args).slice(0, 400)}` }].slice(-10));
+
+  if (CONFIRM.has(call.name)) {
+    const pid = newId();
+    await putJSON(env, `pending:${pid}`, { action: call.name, args: call.args, created: new Date().toISOString() });
+    return say(env, `${await describe(env, call.name, call.args, s)}\nConfirm?`, {
+      reply_markup: { inline_keyboard: [[{ text: "✅ Yes", callback_data: `cf:${pid}` }, { text: "✖️ No", callback_data: `cx:${pid}` }]] },
+    });
+  }
+  return say(env, await execute(env, call.name, call.args, false));
 }
 
-function postDate(position) {
-  // position 1 = next daily slot. The cron runs at 14:00 UTC.
+async function chatContext(env, s) {
   const now = new Date();
-  const first = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 14));
-  if (now >= first) first.setUTCDate(first.getUTCDate() + 1);
-  first.setUTCDate(first.getUTCDate() + position - 1);
-  return first.toISOString().slice(5, 10).split("-").reverse().join("/");
+  const queue = (await queueReels(env)).map((r) => ({ id: r.id, surah: `${r.surah_en} ${r.surah}:${r.from}-${r.to}`, format: r.format, status: r.status, posts_at_local: r.scheduled_at ? fmtLocal(r.scheduled_at, s) : null }));
+  const recentIds = (await getJSON(env, "recent_reels")) || [];
+  const recent = [];
+  for (const id of recentIds.slice(-5)) {
+    const r = await getJSON(env, `reel:${id}`);
+    if (r) recent.push({ id: r.id, surah: `${r.surah_en} ${r.surah}:${r.from}-${r.to}`, format: r.format, status: r.status, ig_caption: (r.ig_caption || "").slice(0, 600), yt_title: r.yt_title });
+  }
+  const lastJobId = await getJSON(env, "last_job");
+  const job = lastJobId ? await getJSON(env, `job:${lastJobId}`) : null;
+  return {
+    now_local: fmtLocal(now.toISOString(), s), today_local: localDay(now, s), timezone: s.tz_label,
+    daily_post_time: `${String(s.post_hour).padStart(2, "0")}:${String(s.post_minute).padStart(2, "0")}`, subtitle_style: s.style,
+    queue, recent_reels: recent,
+    last_recording: job ? { job_id: job.id, surah: job.surah, ayahs: job.ayahs, parts: job.windows?.length || 0, next_part: job.next_window, status: job.status } : null,
+  };
 }
+
+async function describe(env, name, a, s) {
+  const r = a.reel_id ? await getJSON(env, `reel:${a.reel_id}`) : null;
+  const label = r ? `Surah ${r.surah_en} ${r.surah}:${r.from}–${r.to}` : a.reel_id;
+  if (name === "schedule_reel") return `📅 Post <b>${label}</b> at <b>${a.local_datetime}</b> (${s.tz_label}).`;
+  if (name === "post_now") return `🚀 Post <b>${label}</b> <b>now</b> to Instagram and YouTube.`;
+  if (name === "unqueue") return `🗑 Remove <b>${label}</b> from the queue.`;
+  if (name === "set_post_time") return `⏰ Change the daily post time to <b>${String(a.hour).padStart(2, "0")}:${String(a.minute).padStart(2, "0")}</b> (${s.tz_label}).`;
+  return name;
+}
+
+/** Run one action. Actions in CONFIRM only run with confirmed=true (from the ✅ button). */
+async function execute(env, name, a, confirmed) {
+  const s = await settings(env);
+  if (CONFIRM.has(name) && !confirmed) return "This needs confirmation.";
+  const reel = a.reel_id ? await getJSON(env, `reel:${a.reel_id}`) : null;
+  const needReel = ["edit_caption", "schedule_reel", "post_now", "unqueue"].includes(name);
+  if (needReel && !reel) return "I couldn't find that reel.";
+  const label = reel ? `Surah ${reel.surah_en} ${reel.surah}:${reel.from}–${reel.to}` : "";
+
+  switch (name) {
+    case "edit_caption": {
+      if (/[﴿﴾]/.test(a.text) || (a.text.match(/[ً-ْٰۖ-ࣰۭ-ࣲ]/g) || []).length > 12) {
+        return "I won't put Quran-style text into a caption. Captions keep the verified translation only.";
+      }
+      const limit = { ig_caption: 2200, yt_title: 100, yt_description: 5000 }[a.field];
+      reel[a.field] = a.text.slice(0, limit);
+      await putJSON(env, `reel:${reel.id}`, reel);
+      return `✏️ Updated the ${a.field.replace("_", " ")} of ${label}:\n\n${escapeHtml(reel[a.field])}`;
+    }
+    case "schedule_reel": {
+      const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{1,2}):(\d{2})/.exec(a.local_datetime || "");
+      if (!m) return "I couldn't read that date and time.";
+      const when = fromLocalParts(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], s);
+      if (when.getTime() < Date.now() - 60000) return "That time is in the past.";
+      await approve(env, reel, when.toISOString());
+      return `📅 ${label} will post ${fmtLocal(when.toISOString(), s)} (${s.tz_label}).`;
+    }
+    case "post_now": {
+      await approve(env, reel, new Date().toISOString());
+      reel.status = "publishing";
+      reel.publishing_since = new Date().toISOString();
+      reel.attempts = 1;
+      await putJSON(env, `reel:${reel.id}`, reel);
+      const ok = await dispatch(env, "publish", { reel_id: reel.id });
+      return ok ? `🚀 Posting ${label} now. I'll send the links when it's done.` : "⚠️ Could not start the post on GitHub.";
+    }
+    case "unqueue":
+      await unqueue(env, reel);
+      return `🗑 ${label} left the queue.`;
+    case "set_post_time": {
+      const hour = Math.max(0, Math.min(23, a.hour | 0)), minute = Math.max(0, Math.min(59, a.minute | 0));
+      await putJSON(env, "settings", { ...s, post_hour: hour, post_minute: minute });
+      for (const r of await queueReels(env)) {           // move future daily slots to the new time
+        if (r.status !== "approved" || r.custom_time) continue;
+        r.scheduled_at = null;
+        await putJSON(env, `reel:${r.id}`, r);
+      }
+      for (const r of await queueReels(env)) {
+        if (r.status === "approved" && !r.scheduled_at) await approve(env, r);
+      }
+      return `⏰ Daily posts now go out at ${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")} ${s.tz_label}. /queue shows the new times.`;
+    }
+    case "render_range": {
+      const jobId = a.job_id || (await getJSON(env, "last_job"));
+      const job = jobId ? await getJSON(env, `job:${jobId}`) : null;
+      if (!job || !job.windows) return "Send the recording first, then ask for ayahs from it.";
+      const ok = await dispatch(env, "render", { job_id: job.id, action: "range", from: a.from, to: a.to, format: a.format || "vertical_full" });
+      return ok ? `⏳ Making ayahs ${a.from}–${a.to}. Preview in a few minutes.` : "⚠️ Could not start the render.";
+    }
+    case "render_next_part": {
+      const jobId = a.job_id || (await getJSON(env, "last_job"));
+      const job = jobId ? await getJSON(env, `job:${jobId}`) : null;
+      if (!job || !job.windows) return "Send a recording first.";
+      const ok = await dispatch(env, "render", { job_id: job.id, action: "other", format: "parts" });
+      return ok ? "⏳ Making the next part." : "⚠️ Could not start the render.";
+    }
+    case "set_style":
+      await putJSON(env, "settings", { ...s, style: a.style });
+      return `Subtitles from now on: ${a.style === "A" ? "English only" : "English + Arabic tafsir"}.`;
+    case "reply":
+      return escapeHtml(a.text || "");
+  }
+  return "I can't do that yet.";
+}
+
+const SYSTEM_PROMPT = `You are the assistant inside "Mihrab", a private Telegram bot that turns Quran recitations into
+Reels/Shorts and YouTube videos for one admin. Pick exactly ONE tool for the admin's message.
+- Reply in the admin's language (Turkish, Arabic or English).
+- Use reel ids and job ids from CURRENT STATE only. "this one"/"the last one" = the newest item in recent_reels.
+- Dates: convert words like "tomorrow 21:00" into YYYY-MM-DD HH:MM using today_local.
+- Captions: never write Quran verses, their translation, or hadith yourself. Keep the verified lines and credits.
+- If something is unclear, use reply to ask one short question.`;
 
 // ───────────────────────────── internal API (GitHub Actions) ─────────────────────────────
 
@@ -237,20 +513,27 @@ async function handleInternal(request, url, env) {
       const v = await getJSON(env, key);
       return v ? json(v) : json({ error: "not found" }, 404);
     }
-    if (method === "PUT") {
-      await putJSON(env, key, await request.json());
-      return json({ ok: true });
-    }
-    if (method === "PATCH") {
-      const cur = (await getJSON(env, key)) || {};
-      const next = { ...cur, ...(await request.json()) };
+    if (method === "PUT" || method === "PATCH") {
+      const body = await request.json();
+      const next = method === "PUT" ? body : { ...((await getJSON(env, key)) || {}), ...body };
       await putJSON(env, key, next);
+      if (kind === "reel" && method === "PUT") {
+        const recent = ((await getJSON(env, "recent_reels")) || []).filter((r) => r !== id);
+        await putJSON(env, "recent_reels", [...recent, id].slice(-20));
+      }
+      return json(next);
+    }
+  }
+  if (kind === "settings") {
+    if (method === "GET") return json(await settings(env));
+    if (method === "PATCH") {
+      const next = { ...(await settings(env)), ...(await request.json()) };
+      await putJSON(env, "settings", next);
       return json(next);
     }
   }
   if (kind === "bgs" && method === "GET") return json((await getJSON(env, "bgs")) || []);
   if (kind === "bgs" && method === "PATCH") {
-    // body: {id, uses, last_used} or {id, remove: true}
     const body = await request.json();
     let bgs = (await getJSON(env, "bgs")) || [];
     bgs = body.remove ? bgs.filter((b) => b.id !== body.id) : bgs.map((b) => (b.id === body.id ? { ...b, ...body } : b));
@@ -263,6 +546,21 @@ async function handleInternal(request, url, env) {
     await putJSON(env, "queue", queue);
     return json({ ok: true, queue });
   }
+  if (kind === "ig_token") {                          // the refreshed Instagram token lives here, not in GitHub
+    if (method === "GET") return json((await getJSON(env, "ig_token")) || {});
+    if (method === "PUT") {
+      await putJSON(env, "ig_token", await request.json());
+      return json({ ok: true });
+    }
+  }
+  if (kind === "act" && method === "POST") {          // run one chat action directly (tests / admin tools)
+    const body = await request.json();
+    return json({ result: await execute(env, body.action, body.args || {}, !!body.confirmed) });
+  }
+  if (kind === "tick" && method === "POST") {
+    await tick(env);
+    return json({ ok: true });
+  }
   return json({ error: "unknown" }, 404);
 }
 
@@ -271,12 +569,7 @@ async function handleInternal(request, url, env) {
 async function dispatch(env, eventType, payload) {
   const res = await fetch(`https://api.github.com/repos/${env.GH_REPO}/dispatches`, {
     method: "POST",
-    headers: {
-      authorization: `Bearer ${env.GH_TOKEN}`,
-      accept: "application/vnd.github+json",
-      "user-agent": "mihrab-bot",
-      "content-type": "application/json",
-    },
+    headers: { authorization: `Bearer ${env.GH_TOKEN}`, accept: "application/vnd.github+json", "user-agent": "mihrab-bot", "content-type": "application/json" },
     body: JSON.stringify({ event_type: eventType, client_payload: payload }),
   });
   if (res.status !== 204) console.error("dispatch", res.status, await res.text());
@@ -289,14 +582,15 @@ const getJSON = async (env, key) => {
 };
 const putJSON = (env, key, value) => env.STATE.put(key, JSON.stringify(value));
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const escapeHtml = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-const HELP = `<b>Mihrab</b>: Quran recitation → reel
+const HELP = `<b>Mihrab</b>: Quran recitation → Reels, Shorts and YouTube videos
 
-1. Send a recitation: voice note, audio or video (any length).
-2. I find the surah and ayahs, pick the best 30–60 s, and send a preview in about 3–6 minutes.
-3. Tap ✅ to queue it. One reel is posted every day.
-
-🔁 new background · ✂️ another part of the same recording · ❌ reject
+1. Send a recitation: voice note, audio or video.
+   Over 1.5 min, I ask: 📱 best parts · 🎬 one vertical video · 🖥 horizontal YouTube video · both.
+2. The preview arrives with its captions. ✅ queues it for the next daily slot.
+3. Talk to me normally to change things, e.g. "make the caption shorter", "post this tomorrow at 21:00",
+   "make ayahs 20–25", "change the daily time to 19:00". Anything that posts or reschedules asks you first.
 
 Backgrounds: send a video with the caption <code>bg</code>.
-/queue: what is scheduled · /bgs: background library`;
+/queue · /bgs · /settings`;

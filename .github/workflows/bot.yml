@@ -25,6 +25,8 @@ jobs:
       BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
       ADMIN_CHAT_ID: ${{ secrets.ADMIN_CHAT_ID }}
       GH_DISPATCH_TOKEN: ${{ secrets.GH_DISPATCH_TOKEN }}
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      OPENROUTER_MODEL: ${{ vars.OPENROUTER_MODEL }}
       KV_TITLE: mihrab-state
     steps:
       - uses: actions/checkout@v5
@@ -49,6 +51,10 @@ jobs:
           fi
           [ -n "$id" ] && [ "$id" != "null" ] || { echo "::error::could not create the KV namespace"; exit 1; }
           sed -i "s/KV_ID/$id/; s#GH_REPO_VALUE#${{ github.repository }}#" wrangler.toml
+          if [ -n "$OPENROUTER_MODEL" ]; then
+            echo "OPENROUTER_MODEL = \"$OPENROUTER_MODEL\"" > /tmp/model.toml
+            sed -i "/^GH_REPO = /r /tmp/model.toml" wrangler.toml
+          fi
 
       - name: workers.dev address
         run: |
@@ -73,6 +79,9 @@ jobs:
           printf '%s' "$GH_DISPATCH_TOKEN" | npx --yes wrangler@4 secret put GH_TOKEN
           printf '%s' "$WEBHOOK_SECRET"   | npx --yes wrangler@4 secret put WEBHOOK_SECRET
           printf '%s' "$INTERNAL_SECRET"  | npx --yes wrangler@4 secret put INTERNAL_SECRET
+          if [ -n "$OPENROUTER_API_KEY" ]; then
+            printf '%s' "$OPENROUTER_API_KEY" | npx --yes wrangler@4 secret put OPENROUTER_API_KEY
+          fi
 
       - name: Telegram webhook + commands
         run: |
@@ -81,6 +90,6 @@ jobs:
             -d "secret_token=$WEBHOOK_SECRET" \
             -d 'allowed_updates=["message","callback_query"]' | jq '{ok, description}'
           curl -sf "https://api.telegram.org/bot$BOT_TOKEN/setMyCommands" -H "content-type: application/json" \
-            -d '{"commands":[{"command":"queue","description":"What is scheduled"},{"command":"bgs","description":"Background library"},{"command":"help","description":"How it works"}]}' | jq '{ok}'
+            -d '{"commands":[{"command":"queue","description":"What is scheduled"},{"command":"bgs","description":"Background library"},{"command":"settings","description":"Post time, subtitles, chat"},{"command":"help","description":"How it works"}]}' | jq '{ok}'
           curl -sf "https://api.telegram.org/bot$BOT_TOKEN/getWebhookInfo" \
             | jq '{pending: .result.pending_update_count, last_error: .result.last_error_message}'

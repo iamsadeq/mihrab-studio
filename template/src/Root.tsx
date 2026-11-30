@@ -11,14 +11,26 @@ const calculateMetadata: CalculateMetadataFunction<ReelProps> = ({ props }) => (
 });
 
 export const RemotionRoot: React.FC = () => (
-  <Composition
-    id="QuranReel"
-    component={QuranReel}
-    width={1080}
-    height={1920}
-    fps={FPS}
-    durationInFrames={Math.ceil(sample.durationSec * FPS)}
-    defaultProps={sample as ReelProps}
-    calculateMetadata={calculateMetadata}
-  />
+  <>
+    <Composition
+      id="QuranReel"
+      component={QuranReel}
+      width={1080}
+      height={1920}
+      fps={FPS}
+      durationInFrames={Math.ceil(sample.durationSec * FPS)}
+      defaultProps={{ ...(sample as ReelProps), layout: "vertical" as const }}
+      calculateMetadata={calculateMetadata}
+    />
+    <Composition
+      id="QuranLong"
+      component={QuranReel}
+      width={1920}
+      height={1080}
+      fps={FPS}
+      durationInFrames={Math.ceil(sample.durationSec * FPS)}
+      defaultProps={{ ...(sample as ReelProps), layout: "horizontal" as const }}
+      calculateMetadata={calculateMetadata}
+    />
+  </>
 );

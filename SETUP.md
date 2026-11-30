@@ -61,11 +61,9 @@ Webhook ve iç API şifreleri bot token'ından türetilir, ayrıca saklanmaz.
 - `/queue` → paylaşım sırası · `/bgs` → arka plan sayısı
 
 ## Saat değiştirmek
-`workers/bot/wrangler.toml` dosyasında şu iki satırı birlikte değiştir:
-- `crons = ["0 14 * * *"]`: UTC saati. 14:00 UTC = 18:00 Dubai.
-- `POST_HOUR_LABEL`
-
-Değişikliği push edince bot kendiliğinden yeniden deploy edilir.
+Bota normal bir mesaj yaz, örneğin: "günlük paylaşım saatini 19:00 yap". Bot önce onay ister.
+Bunun için `OPENROUTER_API_KEY` gerekiyor. `/settings` komutu şu anki saati gösterir.
+Bot her 15 dakikada bir, zamanı gelen reel'leri paylaşır.
 
 ## Yerelde (bilgisayarında) test
 ```

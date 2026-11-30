@@ -8,14 +8,13 @@ on:
     inputs:
       reel_id: { description: "reel id", required: true }
 
-concurrency:
-  group: publish
-  cancel-in-progress: false
+# No concurrency group: GitHub keeps only one waiting run per group and cancels the rest,
+# so recordings sent close together would be dropped. Each run works on its own job/reel.
 
 jobs:
   publish:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 90
     env:
       BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
       ADMIN_CHAT_ID: ${{ secrets.ADMIN_CHAT_ID }}
@@ -29,6 +28,7 @@ jobs:
       YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
       YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
       YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+      YT_PRIVACY: ${{ vars.YT_PRIVACY }}
       REEL_ID: ${{ github.event.client_payload.reel_id || inputs.reel_id }}
       PYTHONIOENCODING: utf-8
     steps:

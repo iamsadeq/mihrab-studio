@@ -29,6 +29,8 @@ def fake_worker(method: str, path: str, body=None):
         return {"ok": True}
     if kind == "queue":
         return STATE.setdefault("queue", [])
+    if kind == "settings":
+        return STATE.get("settings", {"style": "A"})
     k = f"{kind}:{key}"
     if method == "GET":
         return STATE.get(k)
@@ -53,13 +55,13 @@ def fake_say(text, **extra):
     return {"message_id": 0, "chat": {"id": 1}}
 
 
-def fake_send_video(path: Path, caption: str, buttons, reply_to=None, duration=0):
+def fake_send_video(path: Path, caption: str, buttons, reply_to=None, duration=0, width=1080, height=1920):
     OUT.mkdir(parents=True, exist_ok=True)
     n = len(SENT) + 1
     dst = OUT / f"preview_{n}.mp4"
     shutil.copyfile(path, dst)
     SENT.append({"file": str(dst), "caption": caption, "buttons": buttons})
-    print(f"  [bot sends video] {dst.name} ({dst.stat().st_size / 1e6:.1f} MB) | {caption.replace(chr(10), ' | ')}")
+    print(f"  [bot sends video {width}x{height}] {dst.name} ({dst.stat().st_size / 1e6:.1f} MB) | {caption.replace(chr(10), ' | ')}")
     return {"message_id": 1000 + n, "chat": {"id": 1}}
 
 
@@ -68,8 +70,10 @@ def main() -> None:
     ap.add_argument("recording", type=Path)
     ap.add_argument("--bg", type=Path, action="append", default=[])
     ap.add_argument("--actions", default="new")
+    ap.add_argument("--format", default="parts")
     args = ap.parse_args()
     ci.worker, ci.download, ci.say, ci.send_video = fake_worker, fake_download, fake_say, fake_send_video
+    ci.send_video_big = fake_send_video
     import ci_render
     ci_render.ci = ci
 
@@ -85,13 +89,13 @@ def main() -> None:
     for action in args.actions.split(","):
         reel_id = STATE["job:dry"]["reels"][-1] if action == "newbg" and STATE["job:dry"]["reels"] else ""
         print(f"\n== action: {action}")
-        sys.argv = ["ci_render", "--job-id", "dry", "--action", action, "--reel-id", reel_id]
+        sys.argv = ["ci_render", "--job-id", "dry", "--action", action, "--reel-id", reel_id, "--format", args.format]
         ci_render.main()
     job = STATE["job:dry"]
     print("\njob:", json.dumps({k: job[k] for k in ("status", "surah", "score", "next_window", "reels") if k in job}))
     for k, v in STATE.items():
         if k.startswith("reel:"):
-            print(k, {x: v[x] for x in ("surah", "from", "to", "window_index", "bg_id", "status")}, "| yt:", v["yt_title"])
+            print(k, {x: v.get(x) for x in ("format", "surah", "from", "to", "window_index", "bg_id", "status")}, "| yt:", v["yt_title"])
     print("bgs:", [(b["id"], b["uses"]) for b in STATE["bgs"]])
 
 

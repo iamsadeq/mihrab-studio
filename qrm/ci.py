@@ -70,13 +70,39 @@ def say(text: str, **extra):
     return bot("sendMessage", chat_id=env("ADMIN_CHAT_ID"), text=text, parse_mode="HTML", **extra)
 
 
-def send_video(path: Path, caption: str, buttons: list[list[dict]], reply_to: int | None = None, duration: float = 0):
+def send_video(path: Path, caption: str, buttons: list[list[dict]], reply_to: int | None = None, duration: float = 0,
+               width: int = 1080, height: int = 1920):
+    """Bot API upload (up to 50 MB)."""
     with open(path, "rb") as f:
         params = dict(chat_id=env("ADMIN_CHAT_ID"), caption=caption, parse_mode="HTML", supports_streaming="true",
-                      width=1080, height=1920, duration=int(duration), reply_markup={"inline_keyboard": buttons})
+                      width=width, height=height, duration=int(duration), reply_markup={"inline_keyboard": buttons})
         if reply_to:
             params["reply_to_message_id"] = reply_to
         return bot("sendVideo", files={"video": (path.name, f, "video/mp4")}, **params)
+
+
+def send_video_big(path: Path, caption: str, buttons: list[list[dict]], reply_to: int | None = None,
+                   duration: float = 0, width: int = 1920, height: int = 1080):
+    """Telethon upload (up to 2 GB) with the same inline buttons. Returns a Bot-API-shaped dict."""
+    import asyncio
+    from telethon import TelegramClient, Button
+    from telethon.sessions import StringSession
+    from telethon.tl.types import DocumentAttributeVideo
+
+    async def run():
+        client = TelegramClient(StringSession(), int(env("TELEGRAM_API_ID")), env("TELEGRAM_API_HASH"))
+        await client.start(bot_token=env("BOT_TOKEN"))
+        try:
+            rows = [[Button.inline(b["text"], b["callback_data"].encode()) for b in row] for row in buttons]
+            msg = await client.send_file(int(env("ADMIN_CHAT_ID")), str(path), caption=caption, parse_mode="html",
+                                         buttons=rows, reply_to=reply_to, supports_streaming=True,
+                                         attributes=[DocumentAttributeVideo(int(duration), width, height,
+                                                                            supports_streaming=True)])
+            return {"message_id": msg.id, "chat": {"id": int(env("ADMIN_CHAT_ID"))}}
+        finally:
+            await client.disconnect()
+
+    return asyncio.run(run())
 
 
 # ── Telethon download (any size) ─────────────────────────────────────

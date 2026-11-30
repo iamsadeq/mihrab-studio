@@ -7,16 +7,15 @@ workers_dev = true
 
 [vars]
 GH_REPO = "GH_REPO_VALUE"          # owner/name, filled in by the deploy workflow
-TIMEZONE_LABEL = "Dubai"           # only for messages
-POST_HOUR_LABEL = "18:00"          # only for messages; the real time is the cron below
 
-# Daily post: 14:00 UTC = 18:00 Dubai. Change both lines together.
+# Every 15 min: post reels that are due. The daily time itself lives in KV settings (/settings, or by chat).
 [triggers]
-crons = ["0 14 * * *"]
+crons = ["*/15 * * * *"]
 
 [[kv_namespaces]]
 binding = "STATE"
 id = "KV_ID"
 
 # Secrets (set by the workflow, never stored here):
-#   BOT_TOKEN, ADMIN_CHAT_ID, WEBHOOK_SECRET, INTERNAL_SECRET, GH_TOKEN
+#   BOT_TOKEN, ADMIN_CHAT_ID, WEBHOOK_SECRET, INTERNAL_SECRET, GH_TOKEN, OPENROUTER_API_KEY (optional)
+# Optional var OPENROUTER_MODEL is set by the workflow from the repo variable of the same name.

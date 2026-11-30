@@ -1,0 +1,145 @@
+# Mihrab Studio
+
+**Send a Quran recitation to a Telegram bot. Get back a finished video with the ayahs in sync, then post it to Instagram Reels and YouTube.**
+
+![A vertical reel and a horizontal YouTube frame made by Mihrab](docs/preview.jpg)
+
+Mihrab listens to any recording: a voice note, a mosque recording, or a full surah. It works out **which surah and ayahs** are being recited, times **every word**, and renders a video. On screen, the verified Uthmani text lights up word by word, with the English translation underneath. You approve each video in Telegram, and one is posted every day.
+
+It runs for **€0 a month**: a Cloudflare Worker for the bot, GitHub Actions for the heavy work, and Telegram to hold the files. There is no server to rent.
+
+---
+
+## How it works
+
+```
+ You (Telegram)                    Cloudflare Worker                 GitHub Actions
+ ──────────────                    ─────────────────                 ──────────────
+ send a recording ───────────────► store the job (KV) ─────────────► render.yml
+                                   over 1.5 min? ask the format       1. download the file (Telethon)
+                                                                      2. find the surah + ayahs, time every word
+                                                                      3. pick the best 30–60 s, or the whole recording
+                                                                      4. render with Remotion (headless Chrome)
+ ◄──────────── preview + captions + buttons ◄─────────────────────────5. send the preview back
+ ✅ approve ─────────────────────► next free daily slot
+ "post it tomorrow at 21:00" ────► LLM picks one action, asks ✅ first
+                                   every 15 min: due reels ─────────► publish.yml → Instagram Reels + YouTube
+ ◄──────────────────────────────── links ◄────────────────────────────
+```
+
+### Finding and timing the ayahs
+1. **Listen.** [quran-word-align](https://github.com/voltarostudio/quran-word-align) (MIT) runs a 19 MB Quran-trained speech model ([quran-asr-tiny](https://huggingface.co/Abdou/quran-asr-tiny), MIT) on the CPU.
+2. **Identify blind.** The best candidate start positions in the Quran are aligned against the audio. The one whose words are heard best, and which explains the most of the recording, wins (`qrm/identify.py`). Silence, noise and normal speech are rejected.
+3. **Time every word.** Repeated ayahs are followed and listed in the order heard.
+4. **Pick the reel.** Windows of 30–60 s start and end on complete ayah groups, using al-Muyassar's grouping as a guide to where the meaning is complete (`qrm/windows.py`).
+
+### What the bot can make
+| Format | Size | Goes to | When |
+|---|---|---|---|
+| 📱 Parts | 1080×1920, 30–60 s each | Instagram Reels + YouTube Shorts | Default for long recordings: one recording fills several days |
+| 🎬 One vertical video | 1080×1920, up to 3 min | Instagram Reels + YouTube Shorts | Recordings up to 1.5 min, or chosen up to 3 min |
+| 🖥 Horizontal video | 1920×1080, any length | YouTube | Whole surahs; the description gets automatic **ayah chapters** |
+
+The vertical layout stays inside the Reels **safe zone**: nothing in the top 220 px or the bottom 450 px, and no text under the like/comment buttons.
+
+---
+
+## Using the bot
+
+| You do | The bot does |
+|---|---|
+| Send a voice note, audio or video | Makes a preview in about 3–6 minutes. Over 1.5 min, it first asks which format you want. |
+| ✅ Approve | Queues it for the next free daily slot (default 18:00 Dubai) |
+| 🔁 New background · ✂️ Other part · ❌ Reject | Re-renders with another clip · makes the next part of the same recording · drops it |
+| Send a video with the caption `bg` | Adds it to the background library. A video with no recitation offers a button for this too. |
+| `/queue` · `/bgs` · `/settings` | What is scheduled · background count · post time, subtitles, chat status |
+
+**Talk to it normally** (needs `OPENROUTER_API_KEY`). It answers in Turkish, Arabic or English:
+- "make the Instagram caption shorter"
+- "post this one tomorrow at 21:00"
+- "make ayahs 20–25 from the last recording"
+- "change the daily time to 19:00"
+- "what's in the queue?"
+
+Anything that **posts, removes or reschedules** shows a ✅ / ✖️ confirmation first. The model never writes Quran text.
+
+---
+
+## Principles
+- **Quran text is never typed or generated.** It comes from the King Fahd Complex text (QPC Hafs, via the Quran.com API) and is checked letter by letter against a second copy of the same text (`qrm/build_quran_db.py`). Result: 6,236 ayahs with 0 unexplained differences, plus 5 known spelling variants that are listed.
+- **A human approves every video** before it can be posted.
+- **LLM output is limited to captions**, and a line is dropped if it looks like a quoted ayah.
+
+## How accurate it is
+Every test ran blind, with no surah given. Full details: [`reports/Test log.md`](reports/Test%20log.md).
+
+| Recording | Found | Timing |
+|---|---|---|
+| At-Tin 1–8 (63 s reel) | 95:1–8 ✅ | every ayah start within 0.36 s of the published reel |
+| The same clip + echo, takbeer, a repeated ayah | 95:1–8 ✅ | takbeer skipped, repeat detected |
+| Taha 1–6 (50 s reel) | 20:1–6 ✅ | within 0.41 s |
+| Al-Qiyamah, full surah (4 min) | 75:1–40 ✅ | 6 reels picked automatically |
+| Ar-Rahman, full surah (12 min) | 55:1–78 ✅ | all 31 repeats of فَبِأَيِّ placed |
+| Silence, noise, normal Arabic/English speech | rejected ✅ | — |
+
+**Not tested yet:** raw mosque prayer audio, which has the hardest echo and crowd noise.
+
+---
+
+## Setup (about 20 minutes, free)
+Step by step, in Turkish: **[SETUP.md](SETUP.md)**.
+
+In short:
+1. Telegram: create a bot with @BotFather, find your chat id, and create an API id/hash at my.telegram.org.
+2. GitHub: fork or clone this repo (public, so Actions minutes are unlimited) and add these **Actions secrets**:
+
+   | Secret | Required |
+   |---|---|
+   | `BOT_TOKEN`, `ADMIN_CHAT_ID`, `TELEGRAM_API_ID`, `TELEGRAM_API_HASH` | ✅ |
+   | `CF_API_TOKEN`, `CF_ACCOUNT_ID` (Cloudflare, Workers + KV edit) | ✅ |
+   | `GH_DISPATCH_TOKEN` (fine-grained, this repo, Contents: read and write) | ✅ |
+   | `OPENROUTER_API_KEY` (chat + caption line) | optional |
+   | `IG_USER_ID`, `IG_ACCESS_TOKEN` | to post to Instagram |
+   | `YT_CLIENT_ID`, `YT_CLIENT_SECRET`, `YT_REFRESH_TOKEN` | to post to YouTube |
+
+   Optional repo **variables**: `OPENROUTER_MODEL`, `YT_PRIVACY` (`public` or `private`), and `IG_API_HOST` (`graph.facebook.com` for Facebook-login tokens).
+3. Actions → **bot** → *Run workflow*. This deploys the Worker, creates its storage and connects the webhook.
+
+**Publishing notes:**
+- **Instagram:** the account must be **Business or Creator**, and the account owner must authorise your Meta app. The token is refreshed automatically.
+- **YouTube:** uploads from an **unverified** Google API project are forced to **private** until the project passes YouTube's free API audit. Set `YT_PRIVACY=private` until then and publish from YouTube Studio.
+
+## Run it on your own computer
+```
+python -m venv .venv && .venv/Scripts/pip install -e vendor/quran-word-align requests telethon
+cd template && npm install && cd ..
+.venv/Scripts/python qrm/make_reel.py RECORDING.mp4 --count 1        # real render → out/
+.venv/Scripts/python qrm/dry_run.py RECORDING.mp4 --format long       # the whole bot job, no keys needed
+```
+`vendor/quran-word-align` is a clone of the aligner. CI installs a pinned commit from `requirements-ci.txt` instead.
+
+## Repository
+| Path | What |
+|---|---|
+| `workers/bot/` | Cloudflare Worker: Telegram webhook, buttons, queue, 15-minute scheduler, LLM chat, internal API |
+| `.github/workflows/` | `render.yml` (make a video) · `publish.yml` (post it) · `bot.yml` (deploy the Worker) |
+| `qrm/identify.py` | Blind surah + ayah identification and word timing |
+| `qrm/windows.py` | Best 30–60 s windows on complete ayah groups |
+| `qrm/build_props.py` | Timings + verified text → render data (line splitting, repeats) |
+| `qrm/caption.py` | Instagram / YouTube captions, YouTube chapters |
+| `qrm/ci_render.py`, `qrm/ci_publish.py` | The two GitHub Actions jobs |
+| `template/` | Remotion project: `QuranReel` (9:16) and `QuranLong` (16:9) |
+| `data/quran.json` | 6,236 ayahs: QPC Hafs text, Pickthall English, al-Muyassar |
+| `reports/` | Research, tests, results |
+
+## Credits and licences
+- **Aligner:** [quran-word-align](https://github.com/voltarostudio/quran-word-align) (MIT) and [quran-asr-tiny](https://huggingface.co/Abdou/quran-asr-tiny) (MIT).
+- **Quran text:** King Fahd Glorious Quran Printing Complex (QPC Hafs), via the [Quran.com API](https://api-docs.quran.foundation).
+- **English:** Marmaduke Pickthall (1930, public domain).
+- **Tafsir:** al-Muyassar (optional style).
+- **Fonts:**
+  - KFGQPC UthmanicHafs: downloaded at render time from [quran.com](https://github.com/quran/quran.com-frontend-next), not redistributed here.
+  - Aref Ruqaa, Inter, Noto Naskh Arabic: Google Fonts (OFL).
+- **Rendering:** [Remotion](https://www.remotion.dev). Its licence is free for individuals and small teams.
+
+Recordings belong to their reciters. Get the reciter's permission before you post their voice.

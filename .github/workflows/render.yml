@@ -10,15 +10,15 @@ on:
       job_id: { description: "job id", required: true }
       action: { description: "new | other | newbg", default: "new" }
       reel_id: { description: "reel id (newbg only)", default: "" }
+      format: { description: "parts | vertical_full | long", default: "parts" }
 
-concurrency:
-  group: render
-  cancel-in-progress: false
+# No concurrency group: GitHub keeps only one waiting run per group and cancels the rest,
+# so recordings sent close together would be dropped. Each run works on its own job/reel.
 
 jobs:
   render:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 150   # a horizontal video of a long surah takes a while
     env:
       BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
       ADMIN_CHAT_ID: ${{ secrets.ADMIN_CHAT_ID }}
@@ -31,6 +31,9 @@ jobs:
       JOB_ID: ${{ github.event.client_payload.job_id || inputs.job_id }}
       ACTION: ${{ github.event.client_payload.action || inputs.action }}
       REEL_ID: ${{ github.event.client_payload.reel_id || inputs.reel_id }}
+      FORMAT: ${{ github.event.client_payload.format || inputs.format }}
+      FROM_AYAH: ${{ github.event.client_payload.from || 0 }}
+      TO_AYAH: ${{ github.event.client_payload.to || 0 }}
       PYTHONIOENCODING: utf-8
     steps:
       - uses: actions/checkout@v5
@@ -66,4 +69,4 @@ jobs:
           key: quran-asr-tiny-int8-58de6db0
 
       - name: Render
-        run: python qrm/ci_render.py --job-id "$JOB_ID" --action "$ACTION" --reel-id "$REEL_ID"
+        run: python qrm/ci_render.py --job-id "$JOB_ID" --action "$ACTION" --reel-id "$REEL_ID" --format "$FORMAT" --from "$FROM_AYAH" --to "$TO_AYAH"
