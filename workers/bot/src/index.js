@@ -366,7 +366,7 @@ async function chat(env, text) {
     const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
       method: "POST",
       headers: { authorization: `Bearer ${env.OPENROUTER_API_KEY}`, "content-type": "application/json" },
-      body: JSON.stringify({ model: env.OPENROUTER_MODEL || "google/gemini-2.5-flash", messages, tools: TOOLS, tool_choice: "auto", temperature: 0.2 }),
+      body: JSON.stringify({ model: env.OPENROUTER_MODEL || "google/gemini-2.5-flash", messages, tools: TOOLS, tool_choice: "auto", temperature: 0.2, max_tokens: 800 }),
     });
     const raw = await res.text();
     let data;
