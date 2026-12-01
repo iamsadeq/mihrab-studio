@@ -98,6 +98,24 @@ def add_v2(db: dict) -> dict:
     return db
 
 
+
+def add_wbw(db: dict) -> dict:
+    """Word-by-word English (Quran.com) per ayah: db[key]["wbw"] = [gloss, ...], one per word. Used only to see
+    which part of the Pickthall sentence belongs to which Arabic line; never shown on screen."""
+    for s in range(1, 115):
+        page = 1
+        while True:
+            d = get(f"{API}/verses/by_chapter/{s}?words=true&per_page=50&page={page}")
+            for v in d["verses"]:
+                db[v["verse_key"]]["wbw"] = [(w.get("translation") or {}).get("text") or ""
+                                             for w in v["words"] if w["char_type_name"] == "word"]
+            if not d["pagination"]["next_page"]:
+                break
+            page += 1
+        print(f"wbw surah {s}", flush=True)
+        time.sleep(0.15)
+    return db
+
 def words_of(qpc: str) -> list[str]:
     """Display words without the ayah-number token at the end."""
     parts = qpc.replace(" ", " ").split()
@@ -154,7 +172,10 @@ def check(db: dict) -> int:
 
 
 if __name__ == "__main__":
-    if "--v2" in sys.argv:
+    if "--wbw" in sys.argv:
+        db = add_wbw(json.loads(OUT.read_text(encoding="utf-8")))
+        OUT.write_text(json.dumps(db, ensure_ascii=False), encoding="utf-8")
+    elif "--v2" in sys.argv:
         db = add_v2(json.loads(OUT.read_text(encoding="utf-8")))
         OUT.write_text(json.dumps(db, ensure_ascii=False), encoding="utf-8")
     elif "--check" not in sys.argv:

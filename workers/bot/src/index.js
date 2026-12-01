@@ -12,7 +12,8 @@
 //   reschedules asks for a ✅ first. The LLM never writes Quran text.
 // - A video with the caption "bg" (or one with no recitation, via its button) joins the background library.
 //
-// Only ADMIN_CHAT_ID can use it. GitHub Actions talks back through /internal/* with INTERNAL_SECRET.
+// Only the chats listed in ADMIN_CHAT_ID (comma-separated) can use it; each user's questions and previews go to
+// their own chat, the posting queue is shared. GitHub Actions talks back through /internal/* with INTERNAL_SECRET.
 
 const MEDIA_KINDS = ["audio", "voice", "video", "video_note", "document"];
 const ASK_FORMAT_OVER_S = 90;
@@ -63,14 +64,21 @@ async function tg(env, method, body) {
   return data;
 }
 
+const admins = (env) => String(env.ADMIN_CHAT_ID || "").split(/[\s,]+/).filter(Boolean);
+const isAdmin = (env, chatId) => admins(env).includes(String(chatId));
+// env.CHAT is set per request to the user who wrote or tapped; without it (cron) the first admin is used
 const say = (env, text, extra = {}) =>
-  tg(env, "sendMessage", { chat_id: env.ADMIN_CHAT_ID, text, parse_mode: "HTML", disable_web_page_preview: true, ...extra });
+  tg(env, "sendMessage", { chat_id: env.CHAT || admins(env)[0], text, parse_mode: "HTML", disable_web_page_preview: true, ...extra });
+const broadcast = async (env, text, extra = {}) => {
+  for (const id of admins(env)) await say(env, text, { ...extra, chat_id: id });
+};
 
 async function handleUpdate(update, env) {
-  if (update.callback_query) return handleButton(update.callback_query, env);
+  if (update.callback_query) return handleButton(update.callback_query, { ...env, CHAT: String(update.callback_query.message?.chat?.id || "") });
   const msg = update.message;
   if (!msg) return;
-  if (String(msg.chat.id) !== String(env.ADMIN_CHAT_ID)) {
+  env = { ...env, CHAT: String(msg.chat.id) };
+  if (!isAdmin(env, msg.chat.id)) {
     await tg(env, "sendMessage", { chat_id: msg.chat.id, text: "This is a private bot." });
     return;
   }
@@ -93,10 +101,10 @@ async function handleUpdate(update, env) {
     return say(env, `🎞 Added to the background library (${n} clips).`, { reply_to_message_id: msg.message_id });
   }
 
-  const waiting = await getJSON(env, "awaiting_bg_job");
+  const waiting = await getJSON(env, `awaiting_bg_job:${env.CHAT}`);
   if (waiting && ["video", "document"].includes(kind) && !/^audio\//.test(media.mime_type || "")) {
     const wjob = await getJSON(env, `job:${waiting}`);
-    await env.STATE.delete("awaiting_bg_job");
+    await env.STATE.delete(`awaiting_bg_job:${env.CHAT}`);
     if (wjob && wjob.status === "awaiting_bg_upload") {
       await addBackground(env, { chat_id: msg.chat.id, msg_id: msg.message_id, media, name: media.file_name });
       const bg = ((await getJSON(env, "bgs")) || []).find((b) => b.msg_id === msg.message_id && b.chat_id === msg.chat.id);
@@ -118,6 +126,7 @@ async function handleUpdate(update, env) {
   if (long || isVideo) {
     job.status = "awaiting_format";
     await putJSON(env, `job:${id}`, job);
+    await putJSON(env, `last_job:${env.CHAT}`, id);
     await putJSON(env, "last_job", id);
     const rows = [];
     if (isVideo) rows.push([{ text: "🎥 Original footage + text", callback_data: `fmt:${id}:footage` }]);
@@ -128,13 +137,14 @@ async function handleUpdate(update, env) {
       rows.push([{ text: "📱 + 🖥 Both", callback_data: `fmt:${id}:both` }]);
     }
     const mins = duration ? ` (${Math.floor(duration / 60)}:${String(duration % 60).padStart(2, "0")})` : "";
-    const why = long ? `This recording is longer than 1.5 minutes${mins}.` : `This is a video${mins}.`;
+    const why = long ? `This recording is longer than 1:30${mins}.` : `This is a video${mins}.`;
     return say(env, `${why} What should I make?`, {
       reply_to_message_id: msg.message_id, reply_markup: { inline_keyboard: rows },
     });
   }
   await putJSON(env, `job:${id}`, job);
-  await putJSON(env, "last_job", id);
+  await putJSON(env, `last_job:${env.CHAT}`, id);
+    await putJSON(env, "last_job", id);
   job.format = "vertical_full";
   await putJSON(env, `job:${id}`, job);
   return askSound(env, job);
@@ -195,7 +205,7 @@ async function startRender(env, job, bg) {
 }
 
 async function handleButton(cq, env) {
-  if (String(cq.message?.chat?.id) !== String(env.ADMIN_CHAT_ID)) return;
+  if (!isAdmin(env, cq.message?.chat?.id)) return;
   const [action, id, extra] = (cq.data || "").split(":");
   const answer = (text) => tg(env, "answerCallbackQuery", { callback_query_id: cq.id, text });
   const setButtons = (rows) => tg(env, "editMessageReplyMarkup", {
@@ -256,7 +266,7 @@ async function handleButton(cq, env) {
       if (extra === "upload") {
         job.status = "awaiting_bg_upload";
         await putJSON(env, `job:${id}`, job);
-        await putJSON(env, "awaiting_bg_job", id);
+        await putJSON(env, `awaiting_bg_job:${env.CHAT}`, id);
         return say(env, "📤 Send the background video now (any length; I'll crop it to fit).", { reply_to_message_id: job.msg_id });
       }
       return startRender(env, job, extra);
@@ -404,7 +414,7 @@ async function tick(env) {
       r.status = "failed";
       await putJSON(env, `reel:${r.id}`, r);
       await unqueue(env, { ...r, status: "failed" });
-      await say(env, `⚠️ Surah ${r.surah_en} ${r.surah}:${r.from}–${r.to} failed to post 3 times and left the queue. Check the publish log.`);
+      await broadcast(env, `⚠️ Surah ${r.surah_en} ${r.surah}:${r.from}–${r.to} failed to post 3 times and left the queue. Check the publish log.`);
       continue;
     }
     r.status = "publishing";
@@ -420,8 +430,8 @@ async function tick(env) {
   const minutesFromPost = (local.getUTCHours() * 60 + local.getUTCMinutes()) - (s.post_hour * 60 + s.post_minute);
   if (minutesFromPost >= 0 && minutesFromPost < 15) {
     const left = (await queueReels(env)).filter((r) => r.status === "approved").length;
-    if (left === 0) await say(env, "📭 The queue is empty. Send a recording to make reels.");
-    else if (left <= 3) await say(env, `ℹ️ Only ${left} reel(s) left in the queue. Send more recordings.`);
+    if (left === 0) await broadcast(env, "📭 The queue is empty. Send a recording to make reels.");
+    else if (left <= 3) await broadcast(env, `ℹ️ Only ${left} reel(s) left in the queue. Send more recordings.`);
   }
 }
 
@@ -484,7 +494,7 @@ async function chat(env, text) {
     return say(env, "Chat commands are off: add the OPENROUTER_API_KEY secret and re-run the bot workflow. Buttons and /queue still work.");
   }
   const s = await settings(env);
-  const history = (await getJSON(env, "chat_v2")) || [];
+  const history = (await getJSON(env, `chat_v2:${env.CHAT}`)) || [];
   const context = await chatContext(env, s);
   const messages = [
     { role: "system", content: SYSTEM_PROMPT + "\n\nCURRENT STATE (JSON):\n" + JSON.stringify(context) },
@@ -526,7 +536,7 @@ async function chat(env, text) {
   }
   const memo = call.name === "reply" ? String(call.args.text || "").slice(0, 400)
     : `(I used the ${call.name.replace(/_/g, " ")} action${call.args.reel_id ? ` on reel ${call.args.reel_id}` : ""}.)`;
-  await putJSON(env, "chat_v2", [...history, { role: "user", content: text }, { role: "assistant", content: memo }].slice(-10));
+  await putJSON(env, `chat_v2:${env.CHAT}`, [...history, { role: "user", content: text }, { role: "assistant", content: memo }].slice(-10));
 
   if (CONFIRM.has(call.name)) {
     const pid = newId();
@@ -547,7 +557,7 @@ async function chatContext(env, s) {
     const r = await getJSON(env, `reel:${id}`);
     if (r) recent.push({ id: r.id, surah: `${r.surah_en} ${r.surah}:${r.from}-${r.to}`, format: r.format, status: r.status, ig_caption: (r.ig_caption || "").slice(0, 600), yt_title: r.yt_title });
   }
-  const lastJobId = await getJSON(env, "last_job");
+  const lastJobId = (await getJSON(env, `last_job:${env.CHAT}`)) || (await getJSON(env, "last_job"));
   const job = lastJobId ? await getJSON(env, `job:${lastJobId}`) : null;
   return {
     now_local: fmtLocal(now.toISOString(), s), today_local: localDay(now, s), timezone: s.tz_label,
@@ -620,14 +630,14 @@ async function execute(env, name, a, confirmed) {
       return `⏰ Daily posts now go out at ${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")} ${s.tz_label}. /queue shows the new times.`;
     }
     case "render_range": {
-      const jobId = a.job_id || (await getJSON(env, "last_job"));
+      const jobId = a.job_id || ((await getJSON(env, `last_job:${env.CHAT}`)) || (await getJSON(env, "last_job")));
       const job = jobId ? await getJSON(env, `job:${jobId}`) : null;
       if (!job || !job.windows) return "Send the recording first, then ask for ayahs from it.";
       const ok = await dispatch(env, "render", { job_id: job.id, action: "range", from: a.from, to: a.to, format: a.format || "vertical_full" });
       return ok ? `⏳ Making ayahs ${a.from}–${a.to}. Preview in a few minutes.` : "⚠️ Could not start the render.";
     }
     case "render_next_part": {
-      const jobId = a.job_id || (await getJSON(env, "last_job"));
+      const jobId = a.job_id || ((await getJSON(env, `last_job:${env.CHAT}`)) || (await getJSON(env, "last_job")));
       const job = jobId ? await getJSON(env, `job:${jobId}`) : null;
       if (!job || !job.windows) return "Send a recording first.";
       const ok = await dispatch(env, "render", { job_id: job.id, action: "other", format: "parts" });
@@ -741,7 +751,7 @@ const escapeHtml = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;")
 const HELP = `<b>Mihrab</b>: Quran recitation → Reels, Shorts and YouTube videos
 
 1. Send a recitation: voice note, audio or video. I ask step by step:
-   format (videos / over 1.5 min) → sound (🔈 Original · 🎙 Studio 1 · 🎙 Studio 2) → listen first? → background.
+   format (videos / over 1:30) → sound (🔈 Original · 🎙 Studio 1 · 🎙 Studio 2) → listen first? → background.
 2. The video arrives with its captions. ✅ queues it for the next daily slot.
 3. Talk to me normally to change things, e.g. "make the caption shorter", "post this tomorrow at 21:00",
    "make ayahs 20–25", "change the daily time to 19:00". Anything that posts or reschedules asks you first.

@@ -128,7 +128,7 @@ def sound_preview(job: dict, src: Path, result: dict, audio_s: float, sound: str
     buttons = [[{"text": "✅ Use this sound", "callback_data": f"pvok:{job['id']}"}],
                [{"text": SOUND_NAMES[o], "callback_data": f"s1:{job['id']}:{o}"} for o in SOUND_NAMES if o != sound]]
     ci.send_audio(clip, f"🎧 <b>{SOUND_NAMES[sound]}</b> preview\nFound: Surah {ch['en']} ({ch['ar']}) {job['surah']}:{rng}",
-                  buttons, reply_to=job["msg_id"], title=f"{SOUND_NAMES[sound]} preview")
+                  buttons, reply_to=job["msg_id"], title=f"{SOUND_NAMES[sound]} preview", chat_id=job["chat_id"])
     ci.worker("PATCH", f"job/{job['id']}", {"status": "sound_preview_ready", "sound": sound})
     print(f"sound preview sent: {sound}, surah {job['surah']} {rng}")
 
@@ -170,7 +170,7 @@ def main() -> None:
             buttons = ([[{"text": "🎞 Use it as a background", "callback_data": f"addbg:{args.job_id}"}]]
                        if job["kind"] in VIDEO_KINDS else [])
             ci.say(f"🔍 No Quran recitation found in this file ({found['reason']}).",
-                   reply_to_message_id=job["msg_id"], reply_markup={"inline_keyboard": buttons})
+                   reply_to_message_id=job["msg_id"], chat_id=job["chat_id"], reply_markup={"inline_keyboard": buttons})
             return
         best, result = found["best"], found["result"]
         windows = pick_windows(best["surah"], result, audio_s)
@@ -193,29 +193,29 @@ def main() -> None:
     elif args.action == "range":
         w = range_window(result, audio_s, args.first, args.last)
         if not w:
-            ci.say(f"Ayahs {args.first}–{args.last} are not in this recording.", reply_to_message_id=job["msg_id"])
+            ci.say(f"Ayahs {args.first}–{args.last} are not in this recording.", reply_to_message_id=job["msg_id"], chat_id=job["chat_id"])
             return
         if w["duration"] > MAX_VERTICAL_S and fmt != "long":
             ci.say(f"Ayahs {args.first}–{args.last} run {w['duration']:.0f} s, more than the 3-minute limit for Reels "
-                   "and Shorts. Ask for a shorter range or the horizontal video.", reply_to_message_id=job["msg_id"])
+                   "and Shorts. Ask for a shorter range or the horizontal video.", reply_to_message_id=job["msg_id"], chat_id=job["chat_id"])
             return
     elif fmt in {"vertical_full", "long", "footage"}:
         w = whole_window(result, audio_s)
         if fmt == "footage" and job["kind"] not in VIDEO_KINDS:
             ci.say("🎥 This recording has no video, so I'm using a background clip instead.",
-                   reply_to_message_id=job["msg_id"])
+                   reply_to_message_id=job["msg_id"], chat_id=job["chat_id"])
             fmt = "vertical_full"
         if fmt == "footage" and w["duration"] > MAX_VERTICAL_S:
             w_index = job.get("next_window", 0) if job.get("next_window", 0) < len(windows) else 0
             w = windows[w_index]
         if fmt == "vertical_full" and w["duration"] > MAX_VERTICAL_S:
             ci.say(f"This recording runs {w['duration']:.0f} s, longer than 3 minutes, so it can't be one Reel/Short. "
-                   "Making the best 30–60 s part instead.", reply_to_message_id=job["msg_id"])
+                   "Making the best 30–60 s part instead.", reply_to_message_id=job["msg_id"], chat_id=job["chat_id"])
             fmt = "parts"
     if fmt == "parts" and args.action in {"new", "other"}:
         w_index = job.get("next_window", 0)
         if w_index >= len(windows):
-            ci.say("✂️ No more parts left in this recording. Send another one.", reply_to_message_id=job["msg_id"])
+            ci.say("✂️ No more parts left in this recording. Send another one.", reply_to_message_id=job["msg_id"], chat_id=job["chat_id"])
             return
         w = windows[w_index]
 
@@ -260,15 +260,15 @@ def main() -> None:
     size_mb = out.stat().st_size / 1e6
     buttons = review_buttons(reel_id, fmt, sound)
     if size_mb > BOT_UPLOAD_MB:
-        sent = ci.send_video_big(out, review, buttons, reply_to=job["msg_id"], duration=w["duration"],
+        sent = ci.send_video_big(out, review, buttons, reply_to=job["msg_id"], duration=w["duration"], chat_id=job["chat_id"],
                                  width=1920 if layout == "horizontal" else 1080, height=1080 if layout == "horizontal" else 1920)
     else:
-        sent = ci.send_video(out, review, buttons, reply_to=job["msg_id"], duration=w["duration"],
+        sent = ci.send_video(out, review, buttons, reply_to=job["msg_id"], duration=w["duration"], chat_id=job["chat_id"],
                              width=1920 if layout == "horizontal" else 1080, height=1080 if layout == "horizontal" else 1920)
     cap_text = ((f"📝 <b>Instagram caption</b>\n{caps['ig_caption']}\n\n" if caps["ig_caption"] else "")
                 + f"▶️ <b>YouTube title</b>\n{caps['yt_title']}\n\n<i>Reply in chat to change a caption, e.g. "
                   "“make the Instagram caption shorter”.</i>")
-    cap_msg = ci.say(cap_text[:4000], reply_to_message_id=sent["message_id"])
+    cap_msg = ci.say(cap_text[:4000], chat_id=job["chat_id"], reply_to_message_id=sent["message_id"])
 
     ci.worker("PUT", f"reel/{reel_id}", {
         "id": reel_id, "job": args.job_id, "format": fmt, "layout": layout, "window_index": w_index, "window": w,
@@ -290,6 +290,6 @@ if __name__ == "__main__":
         raise
     except Exception as e:  # tell the admin, then fail the job
         try:
-            ci.say(f"⚠️ The render failed: {type(e).__name__}. See the GitHub Actions log.")
+            ci.say_all(f"⚠️ The render failed: {type(e).__name__}. See the GitHub Actions log.")
         finally:
             raise

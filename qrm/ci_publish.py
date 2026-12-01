@@ -47,7 +47,7 @@ def ig_token() -> str:
             token = r.json()["access_token"]
             ci.worker("PUT", "ig_token", {"token": token, "refreshed_at": datetime.now(timezone.utc).isoformat()})
         else:
-            ci.say("⚠️ Could not refresh the Instagram token. If posts start failing, put a new IG_ACCESS_TOKEN in GitHub.")
+            ci.say_all("⚠️ Could not refresh the Instagram token. If posts start failing, put a new IG_ACCESS_TOKEN in GitHub.")
     return token
 
 
@@ -111,7 +111,7 @@ def main() -> None:
     args = ap.parse_args()
     reel = ci.worker("GET", f"reel/{args.reel_id}")
     if not reel or reel.get("status") not in {"approved", "partly_posted", "publishing"}:
-        ci.say("⚠️ A reel that was due is not approved any more; skipped.")
+        ci.say_all("⚠️ A reel that was due is not approved any more; skipped.")
         ci.worker("DELETE", f"queue/{args.reel_id}")
         return
     fmt = reel.get("format", "parts")
@@ -121,7 +121,7 @@ def main() -> None:
                                                                      or (ci.worker("GET", "ig_token") or {}).get("token")))
     if not any(targets.values()):
         ci.worker("PATCH", f"reel/{args.reel_id}", {"status": "approved"})
-        ci.say("⚠️ No publishing keys are set for this video, so nothing was posted. It stays in the queue.")
+        ci.say_all("⚠️ No publishing keys are set for this video, so nothing was posted. It stays in the queue.")
         return
     video = ci.download(reel["chat_id"], reel["preview_msg_id"], ROOT / "work" / "publish" / f"{args.reel_id}.mp4")
     posted, errors = reel.get("posted", {}), []
@@ -144,9 +144,9 @@ def main() -> None:
     skipped = [n for n, en in targets.items() if not en]
     note = f"\n(skipped, no keys: {', '.join(skipped)})" if skipped else ""
     if errors:
-        ci.say(f"⚠️ {title}: partly posted.\n{links}\nFailed: " + "; ".join(errors) + "\nI'll retry in 15 minutes (3 tries)." + note)
+        ci.say_all(f"⚠️ {title}: partly posted.\n{links}\nFailed: " + "; ".join(errors) + "\nI'll retry in 15 minutes (3 tries)." + note)
     else:
-        ci.say(f"✅ Posted {title}\n{links}{note}")
+        ci.say_all(f"✅ Posted {title}\n{links}{note}")
 
 
 if __name__ == "__main__":

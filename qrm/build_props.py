@@ -41,20 +41,81 @@ def display_words(key: str) -> tuple[list[str], str]:
     return words, number
 
 
+WAQF = set("\u06D6\u06D7\u06D8\u06D9\u06DA\u06DB\u06DC")      # small high pause marks (ۖ ۗ ۘ ۙ ۚ ۛ ۜ)
+# words a line should not end on: prepositions, relative pronouns, particles that need what follows
+PARTICLES = {"على", "علي", "في", "من", "الى", "عن", "ان", "لم", "لن", "ما", "لا", "قد", "ثم", "يا", "يايها",
+             "الذي", "التي", "الذين", "اللذين", "اللاتي", "هل", "بل", "حتي", "حتى", "اذ", "اذا", "او", "ام",
+             "لكن", "كي", "عند", "مع", "بين", "به", "بها", "له", "لها", "لهم", "فيه", "فيها", "منه", "منها",
+             "عليه", "عليها", "عليهم", "وما", "ولا", "ومن", "فان", "وان", "انما", "كل", "بعض",
+             "فقد", "وقد", "لقد", "ولقد", "لما", "فلما", "ولما", "فمن", "فما", "فلا", "الا", "والذين", "فالذين",
+             "واذ", "واذا", "فاذا", "ولكن", "اولئك", "هم", "هو"}
+
+
+def plain(word: str) -> str:
+    """Base letters only: no diacritics/marks/tatweel; alif forms → ا, alif maqsura → ى kept."""
+    out = []
+    for c in word:
+        if "\u064B" <= c <= "\u065F" or "\u06D6" <= c <= "\u06ED" or c in "\u0670\u0640\u08F0\u08F1\u08F2":
+            continue
+        out.append({"ٱ": "ا", "أ": "ا", "إ": "ا", "آ": "ا"}.get(c, c))
+    return "".join(out)
+
+
 def split_lines(words: list[str], max_letters: int = 22) -> list[tuple[int, int]]:
-    """Word index ranges [i, j) of lines, balanced so no line exceeds max_letters when possible."""
-    total = sum(letters(w) for w in words)
-    n_lines = max(1, -(-total // max_letters))
-    target = total / n_lines
-    lines, start, acc = [], 0, 0
-    for i, w in enumerate(words):
-        acc += letters(w)
-        remaining_lines = n_lines - len(lines) - 1
-        if remaining_lines > 0 and acc >= target * 0.92 and i + 1 < len(words):
-            lines.append((start, i + 1))
-            start, acc = i + 1, 0
-    lines.append((start, len(words)))
-    return lines
+    """Word ranges [i, j) of display lines. Lines stay near equal length, but breaks are chosen by meaning:
+    after a waqf mark (strongly preferred), and never right after a particle such as عَلَى / فِي / ٱلَّذِينَ /
+    فَقَدۡ (which made line 2 start with ٱلنَّبِيِّ in 33:56). A وَ is not treated as a break point: it often joins
+    two nouns ("ٱللَّهَ وَرَسُولَهُۥ")."""
+    n = len(words)
+    lens = [letters(w) for w in words]
+    total = sum(lens)
+    if total <= max_letters * 1.15 or n == 1:
+        return [(0, n)]
+
+    def break_cost(i: int) -> float:              # cost of ending a line after word i (0-based)
+        w, nxt = words[i], words[i + 1]
+        cost = 0.0
+        if any(c in WAQF for c in w):
+            cost -= 6
+        if plain(w) in PARTICLES:
+            cost += 9
+        return cost
+
+    best = None
+    k0 = max(2, -(-total // max_letters))
+    for k in (k0, k0 + 1):
+        if k > n:
+            break
+        target = total / k
+        # dp[j][m] = best cost for the first j words in m lines
+        INF = float("inf")
+        dp = [[INF] * (k + 1) for _ in range(n + 1)]
+        back = [[0] * (k + 1) for _ in range(n + 1)]
+        dp[0][0] = 0.0
+        pref = [0]
+        for x in lens:
+            pref.append(pref[-1] + x)
+        for j in range(1, n + 1):
+            for m in range(1, k + 1):
+                for i in range(m - 1, j):
+                    if dp[i][m - 1] == INF:
+                        continue
+                    ln = pref[j] - pref[i]
+                    c = ((ln - target) / target) ** 2 * 10 + (25 if ln > max_letters * 1.3 else 0)
+                    if j < n:
+                        c += break_cost(j - 1)
+                    if dp[i][m - 1] + c < dp[j][m]:
+                        dp[j][m] = dp[i][m - 1] + c
+                        back[j][m] = i
+        cost = dp[n][k] + (k - k0) * 3           # one more line only if it reads clearly better
+        if best is None or cost < best[0]:
+            cuts, j = [], n
+            for m in range(k, 0, -1):
+                i = back[j][m]
+                cuts.append((i, j))
+                j = i
+            best = (cost, cuts[::-1])
+    return best[1]
 
 
 def build_segments(surah: int, result: dict[int, list], duration_s: float, max_letters: int = 22) -> list[dict]:
@@ -79,8 +140,10 @@ def build_segments(surah: int, result: dict[int, list], duration_s: float, max_l
         glyphs = v2 if len(v2) == len(words) else None      # 7 ayahs split words differently: keep Unicode text
         lines = split_lines(words, max_letters)
         from translation_split import split as split_translation
+        wbw = DB[key].get("wbw") or []
+        glosses = [" ".join(wbw[i:j]) for i, j in lines] if len(wbw) == len(words) else None
         en_parts = split_translation(DB[key]["en"], [" ".join(words[i:j]) for i, j in lines],
-                                     [sum(letters(w) for w in words[i:j]) for i, j in lines])
+                                     [sum(letters(w) for w in words[i:j]) for i, j in lines], glosses)
         layout[ayah] = {"words": words, "number": number, "lines": lines, "scale": scale, "en_parts": en_parts,
                         "glyphs": glyphs, "end": DB[key].get("v2_end") if glyphs else None,
                         "en": DB[key]["en"], "tafsir": DB[key]["tafsir"], "tafsir_of": DB[key].get("tafsir_of")}

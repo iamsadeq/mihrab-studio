@@ -1,13 +1,14 @@
 """Helpers for the GitHub Actions jobs: the Worker's internal API, the Telegram Bot API, and Telethon
 downloads (Telethon logs in with the bot token, so files up to 2 GB can be fetched; the Bot API stops at 20 MB).
 
-Environment: BOT_TOKEN, ADMIN_CHAT_ID, TELEGRAM_API_ID, TELEGRAM_API_HASH, and either WORKER_URL or
+Environment: BOT_TOKEN, ADMIN_CHAT_ID (one id, or several comma-separated), TELEGRAM_API_ID, TELEGRAM_API_HASH,
+and either WORKER_URL or
 CF_ACCOUNT_ID + CF_API_TOKEN (the URL is then looked up). INTERNAL_SECRET defaults to a value derived from
 BOT_TOKEN, the same way the deploy workflow derives it, so it never has to be stored.
 Nothing here prints tokens, chat ids or file names to the (public) Actions log.
 """
 from __future__ import annotations
-import json, os, urllib.request
+import json, os, re, urllib.request
 from pathlib import Path
 
 import requests
@@ -84,34 +85,48 @@ def bot(method: str, files: dict | None = None, **params):
     return out["result"]
 
 
-def say(text: str, **extra):
-    return bot("sendMessage", chat_id=env("ADMIN_CHAT_ID"), text=text, parse_mode="HTML", **extra)
+def admins() -> list[str]:
+    return [x for x in re.split(r"[\s,]+", env("ADMIN_CHAT_ID")) if x]
+
+
+def say(text: str, chat_id: int | str | None = None, **extra):
+    """To one chat (the user who sent the recording); default: the first admin."""
+    return bot("sendMessage", chat_id=chat_id or admins()[0], text=text, parse_mode="HTML", **extra)
+
+
+def say_all(text: str, **extra):
+    """To every admin (posting reports, failures nobody else would see)."""
+    out = None
+    for a in admins():
+        out = say(text, chat_id=a, **extra)
+    return out
 
 
 BOT_API_MAX_MB = 20     # the Bot API timed out uploading ~30-45 MB previews from GitHub; bigger files go via Telethon
 
 
 def send_video(path: Path, caption: str, buttons: list[list[dict]], reply_to: int | None = None, duration: float = 0,
-               width: int = 1080, height: int = 1920):
+               width: int = 1080, height: int = 1920, chat_id: int | str | None = None):
     """Small files: Bot API. Big files, or a Bot API upload that fails: Telethon (MTProto, up to 2 GB)."""
     if path.stat().st_size / 1e6 > BOT_API_MAX_MB:
-        return send_video_big(path, caption, buttons, reply_to, duration, width, height)
+        return send_video_big(path, caption, buttons, reply_to, duration, width, height, chat_id)
     try:
         with open(path, "rb") as f:
-            params = dict(chat_id=env("ADMIN_CHAT_ID"), caption=caption, parse_mode="HTML", supports_streaming="true",
+            params = dict(chat_id=chat_id or admins()[0], caption=caption, parse_mode="HTML", supports_streaming="true",
                           width=width, height=height, duration=int(duration), reply_markup={"inline_keyboard": buttons})
             if reply_to:
                 params["reply_to_message_id"] = reply_to
             return bot("sendVideo", files={"video": (path.name, f, "video/mp4")}, **params)
     except (requests.RequestException, RuntimeError) as e:
         print(f"Bot API upload failed ({type(e).__name__}); retrying with Telethon")
-        return send_video_big(path, caption, buttons, reply_to, duration, width, height)
+        return send_video_big(path, caption, buttons, reply_to, duration, width, height, chat_id)
 
 
-def send_audio(path: Path, caption: str, buttons: list[list[dict]], reply_to: int | None = None, title: str = ""):
+def send_audio(path: Path, caption: str, buttons: list[list[dict]], reply_to: int | None = None, title: str = "",
+               chat_id: int | str | None = None):
     """Bot API audio upload (up to 50 MB) with inline buttons."""
     with open(path, "rb") as f:
-        params = dict(chat_id=env("ADMIN_CHAT_ID"), caption=caption, parse_mode="HTML", title=title,
+        params = dict(chat_id=chat_id or admins()[0], caption=caption, parse_mode="HTML", title=title,
                       reply_markup={"inline_keyboard": buttons})
         if reply_to:
             params["reply_to_message_id"] = reply_to
@@ -119,7 +134,7 @@ def send_audio(path: Path, caption: str, buttons: list[list[dict]], reply_to: in
 
 
 def send_video_big(path: Path, caption: str, buttons: list[list[dict]], reply_to: int | None = None,
-                   duration: float = 0, width: int = 1920, height: int = 1080):
+                   duration: float = 0, width: int = 1920, height: int = 1080, chat_id: int | str | None = None):
     """Telethon upload (up to 2 GB) with the same inline buttons. Returns a Bot-API-shaped dict."""
     import asyncio
     from telethon import TelegramClient, Button
@@ -131,11 +146,12 @@ def send_video_big(path: Path, caption: str, buttons: list[list[dict]], reply_to
         await client.start(bot_token=env("BOT_TOKEN"))
         try:
             rows = [[Button.inline(b["text"], b["callback_data"].encode()) for b in row] for row in buttons]
-            msg = await client.send_file(int(env("ADMIN_CHAT_ID")), str(path), caption=caption, parse_mode="html",
+            target = int(chat_id or admins()[0])
+            msg = await client.send_file(target, str(path), caption=caption, parse_mode="html",
                                          buttons=rows, reply_to=reply_to, supports_streaming=True,
                                          attributes=[DocumentAttributeVideo(int(duration), width, height,
                                                                             supports_streaming=True)])
-            return {"message_id": msg.id, "chat": {"id": int(env("ADMIN_CHAT_ID"))}}
+            return {"message_id": msg.id, "chat": {"id": target}}
         finally:
             await client.disconnect()
 

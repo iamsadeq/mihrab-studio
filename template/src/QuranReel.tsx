@@ -5,7 +5,7 @@ import { loadFont as loadInter } from "@remotion/google-fonts/Inter";
 import { loadFont as loadNaskh } from "@remotion/google-fonts/NotoNaskhArabic";
 import { loadFont as loadRuqaa } from "@remotion/google-fonts/ArefRuqaa";
 import { loadFont as loadCrimson } from "@remotion/google-fonts/CrimsonPro";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   AbsoluteFill,
   cancelRender,
@@ -48,12 +48,12 @@ const GOLD = "#F1D48A";
 // and the column stays left of the like/comment buttons (x <= 980).
 const LAYOUTS = {
   vertical: { surahTop: 250, side: 100, centerTop: 600, centerH: 700, ayahMinH: 230, fitW: 860, maxAyah: 112,
-    en: 52, enLong: 44, reciterTop: 1290, handleTop: 1380, surahSize: 64, reciterSize: 58 },
+    en: 37, enLong: 32, reciterTop: 1290, handleTop: 1380, surahSize: 64, reciterSize: 58 },
   horizontal: { surahTop: 60, side: 220, centerTop: 250, centerH: 600, ayahMinH: 210, fitW: 1380, maxAyah: 118,
-    en: 48, enLong: 41, reciterTop: 880, handleTop: 965, surahSize: 58, reciterSize: 52 },
+    en: 35, enLong: 30, reciterTop: 880, handleTop: 965, surahSize: 58, reciterSize: 52 },
   // original footage, text in a frosted pill over the lower part (above Instagram's bottom 450 px)
   pill: { surahTop: 0, side: 110, centerTop: 1078, centerH: 330, ayahMinH: 150, fitW: 780, maxAyah: 84,
-    en: 40, enLong: 34, reciterTop: 0, handleTop: 0, surahSize: 0, reciterSize: 0 },
+    en: 32, enLong: 28, reciterTop: 0, handleTop: 0, surahSize: 0, reciterSize: 0 },
 } as const;
 type Layout = (typeof LAYOUTS)[keyof typeof LAYOUTS];
 const EASE = Easing.bezier(0.16, 1, 0.3, 1);
@@ -101,15 +101,19 @@ const AyahNumber: React.FC<{ n: string; size: number }> = ({ n, size }) => (
   </span>
 );
 
-const AyahLine: React.FC<{ seg: Segment; t: number; L: Layout }> = ({ seg, t, L }) => {
+/** The width-fitting size of one line, measured with its own (loaded) Quran font. */
+const lineFitSize = (seg: Segment, L: Layout) => {
   const mushaf = seg.words.every((w) => w.g && w.p);
-  const fam = (p?: number) => (mushaf && p ? `qpc${p}` : "UthmanicHafs");
   const text = mushaf
     ? seg.words.map((w) => w.g).join(" ") + (seg.endGlyph ? " " + seg.endGlyph.g : "")
     : seg.words.map((w) => w.t).join(" ") + (seg.number ? " ۝۝" : "");
-  // measured with the loaded Quran font, with a margin inside the column
-  const fitted = fitText({ text, withinWidth: L.fitW, fontFamily: fam(seg.words[0]?.p) }).fontSize;
-  const size = Math.round(Math.min(L.maxAyah, Math.max(58, fitted)));
+  return fitText({ text, withinWidth: L.fitW, fontFamily: mushaf ? `qpc${seg.words[0].p}` : "UthmanicHafs" }).fontSize;
+};
+
+const AyahLine: React.FC<{ seg: Segment; t: number; L: Layout; size: number }> = ({ seg, t, L, size }) => {
+  const mushaf = seg.words.every((w) => w.g && w.p);
+  const fam = (p?: number) => (mushaf && p ? `qpc${p}` : "UthmanicHafs");
+  void L;
   const appear = fade(t, seg.start, seg.end);
   return (
     <div
@@ -173,6 +177,13 @@ export const QuranReel: React.FC<ReelProps> = (props) => {
   const pill = footage && textStyle === "pill";
   const L = pill ? LAYOUTS.pill : LAYOUTS[props.layout ?? "vertical"];
   const fontsReady = usePageFonts(props.qpcPages ?? []);
+  // one Arabic size for the whole video: the size at which its longest line still fits (no jumping sizes)
+  const ayahSize = useMemo(
+    () => (fontsReady && props.segments.length
+      ? Math.round(Math.min(L.maxAyah, Math.max(56, Math.min(...props.segments.map((sg) => lineFitSize(sg, L))))))
+      : L.maxAyah),
+    [fontsReady, props.segments, L],
+  );
   const intro = interpolate(frame, [0, 0.8 * fps], [0, 1], {
     extrapolateLeft: "clamp",
     extrapolateRight: "clamp",
@@ -270,7 +281,7 @@ export const QuranReel: React.FC<ReelProps> = (props) => {
           }}
         >
           <div style={{ height: L.ayahMinH, display: "flex", alignItems: "flex-end", justifyContent: "center", width: "100%" }}>
-            {seg && fontsReady ? <AyahLine key={`${seg.ayah}-${seg.line}-${seg.start}`} seg={seg} t={t} L={L} /> : null}
+            {seg && fontsReady ? <AyahLine key={`${seg.ayah}-${seg.line}-${seg.start}`} seg={seg} t={t} L={L} size={ayahSize} /> : null}
           </div>
           {block && seg ? (
             <div style={{ opacity: fade(t, seg.start, seg.end, 0.35, 0.25), width: "100%", textAlign: "center" }}>
@@ -279,7 +290,7 @@ export const QuranReel: React.FC<ReelProps> = (props) => {
                   style={{
                     fontFamily: CRIMSON,
                     fontWeight: 500,
-                    fontSize: (seg.enPart ?? seg.en).length > 140 ? L.enLong : L.en,
+                    fontSize: Math.round(((seg.enPart ?? seg.en).length > 140 ? L.enLong : L.en) * (props.enScale ?? 1)),
                     lineHeight: 1.3,
                     color: "rgba(255,255,255,0.93)",
                     textShadow: "0 2px 14px rgba(0,0,0,0.7)",
