@@ -115,6 +115,8 @@ def main() -> None:
         ci.worker("DELETE", f"queue/{args.reel_id}")
         return
     fmt = reel.get("format", "parts")
+    if os.environ.get("ZERNIO_API_KEY"):
+        return publish_with_zernio(reel, args.reel_id, fmt)
     targets = {"youtube": bool(os.environ.get("YT_REFRESH_TOKEN"))}
     if fmt != "long":
         targets["instagram"] = bool(os.environ.get("IG_USER_ID") and (os.environ.get("IG_ACCESS_TOKEN")
@@ -145,6 +147,46 @@ def main() -> None:
     note = f"\n(skipped, no keys: {', '.join(skipped)})" if skipped else ""
     if errors:
         ci.say_all(f"⚠️ {title}: partly posted.\n{links}\nFailed: " + "; ".join(errors) + "\nI'll retry in 15 minutes (3 tries)." + note)
+    else:
+        ci.say_all(f"✅ Posted {title}\n{links}{note}")
+
+
+def publish_with_zernio(reel: dict, reel_id: str, fmt: str) -> None:
+    """Instagram + YouTube through Zernio (accounts connected in its dashboard). Horizontal videos go to YouTube only."""
+    import zernio
+    connected = zernio.accounts()
+    wanted = ["youtube"] if fmt == "long" else ["instagram", "youtube"]
+    posted = reel.get("posted", {})
+    targets = {p: connected[p] for p in wanted if p in connected and not posted.get(p)}
+    missing = [p for p in wanted if p not in connected]
+    title = f"Surah {reel['surah_en']} {reel['surah']}:{reel['from']}–{reel['to']}"
+    if not targets:
+        if all(posted.get(p) for p in wanted if p in connected) and any(p in connected for p in wanted):
+            ci.worker("DELETE", f"queue/{reel_id}")
+            return
+        ci.worker("PATCH", f"reel/{reel_id}", {"status": "approved"})
+        ci.say_all(f"⚠️ {title}: no Instagram/YouTube account is connected in Zernio, so nothing was posted. "
+                   "It stays in the queue.")
+        return
+    video = ci.download(reel["chat_id"], reel["preview_msg_id"], ROOT / "work" / "publish" / f"{reel_id}.mp4")
+    url = zernio.upload(video)
+    results = zernio.post(url, targets, reel, privacy=os.environ.get("YT_PRIVACY") or "public")
+    errors = []
+    for p, res in results.items():
+        if res["status"] in {"published", "duplicate"}:
+            posted[p] = res.get("url") or "posted"
+        else:
+            errors.append(f"{p}: {res['status']} {res.get('error') or ''}".strip())
+    done = all(posted.get(p) for p in wanted if p in connected)
+    ci.worker("PATCH", f"reel/{reel_id}", {"posted": posted, "status": "posted" if done else "partly_posted",
+                                           "posted_at": time.strftime("%Y-%m-%dT%H:%M:%S"), "via": "zernio"})
+    if done:
+        ci.worker("DELETE", f"queue/{reel_id}")
+    links = "\n".join(f"• {k}: {v}" for k, v in posted.items())
+    note = f"\n(not connected in Zernio: {', '.join(missing)})" if missing else ""
+    if errors:
+        ci.say_all(f"⚠️ {title}: partly posted.\n{links}\nFailed: " + "; ".join(errors)
+                   + "\nI'll retry in 15 minutes (3 tries)." + note)
     else:
         ci.say_all(f"✅ Posted {title}\n{links}{note}")
 

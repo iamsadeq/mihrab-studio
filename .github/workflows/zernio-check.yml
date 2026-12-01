@@ -1,0 +1,20 @@
+name: zernio-check
+
+# Lists the Instagram/YouTube accounts connected in Zernio. Posts nothing. Run it by hand after connecting accounts.
+on:
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      ZERNIO_API_KEY: ${{ secrets.ZERNIO_API_KEY }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install requests
+      - name: Connected accounts
+        run: python qrm/zernio.py check
