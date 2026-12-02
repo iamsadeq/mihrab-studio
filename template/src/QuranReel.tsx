@@ -1,9 +1,7 @@
 import { Audio, Video } from "@remotion/media";
 import { loadFont } from "@remotion/fonts";
 import { fitText } from "@remotion/layout-utils";
-import { loadFont as loadInter } from "@remotion/google-fonts/Inter";
 import { loadFont as loadNaskh } from "@remotion/google-fonts/NotoNaskhArabic";
-import { loadFont as loadRuqaa } from "@remotion/google-fonts/ArefRuqaa";
 import { loadFont as loadCrimson } from "@remotion/google-fonts/CrimsonPro";
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -18,12 +16,11 @@ import {
   useVideoConfig,
 } from "remotion";
 import type { ReelProps, Segment } from "./types";
+import { ReciterBadge, SurahTitle } from "./Branding";
 
 // Quran text font: KFGQPC UthmanicHafs v18, the matched pair for text_qpc_hafs.
 loadFont({ family: "UthmanicHafs", url: staticFile("fonts/UthmanicHafs1Ver18.woff2") });
-const { fontFamily: INTER } = loadInter("normal", { weights: ["400", "500", "600"], subsets: ["latin"] });
 const { fontFamily: NASKH } = loadNaskh("normal", { weights: ["400", "500"], subsets: ["arabic"] });
-const { fontFamily: RUQAA } = loadRuqaa("normal", { weights: ["400", "700"], subsets: ["arabic"] });
 const { fontFamily: CRIMSON } = loadCrimson("normal", { weights: ["500", "600"], subsets: ["latin"] });
 
 /** QPC V2 mushaf fonts: one per page; each word is a single glyph drawn in its page's font. */
@@ -47,15 +44,24 @@ const GOLD = "#F1D48A";
 // Vertical follows the 1080x1920 Reels safe zone: nothing in the top 220 px or bottom 450 px,
 // and the column stays left of the like/comment buttons (x <= 980).
 const LAYOUTS = {
-  vertical: { surahTop: 250, side: 100, centerTop: 600, centerH: 700, ayahMinH: 230, fitW: 860, maxAyah: 112,
-    en: 37, enLong: 32, reciterTop: 1290, handleTop: 1380, surahSize: 64, reciterSize: 58 },
-  horizontal: { surahTop: 60, side: 220, centerTop: 250, centerH: 600, ayahMinH: 210, fitW: 1380, maxAyah: 118,
-    en: 35, enLong: 30, reciterTop: 880, handleTop: 965, surahSize: 58, reciterSize: 52 },
+  vertical: { side: 100, centerTop: 600, centerH: 700, ayahMinH: 230, fitW: 860, maxAyah: 112,
+    en: 37, enLong: 32 },
+  horizontal: { side: 220, centerTop: 250, centerH: 600, ayahMinH: 210, fitW: 1380, maxAyah: 118,
+    en: 35, enLong: 30 },
   // original footage, text in a frosted pill over the lower part (above Instagram's bottom 450 px)
-  pill: { surahTop: 0, side: 110, centerTop: 1078, centerH: 330, ayahMinH: 150, fitW: 780, maxAyah: 84,
-    en: 32, enLong: 28, reciterTop: 0, handleTop: 0, surahSize: 0, reciterSize: 0 },
+  pill: { side: 110, centerTop: 1078, centerH: 330, ayahMinH: 150, fitW: 780, maxAyah: 84,
+    en: 32, enLong: 28 },
 } as const;
 type Layout = (typeof LAYOUTS)[keyof typeof LAYOUTS];
+
+// where the surah cartouche and the reciter badge sit (top-left anchored, centred on cx)
+const BRAND = {
+  vertical: { cx: 540, titleTop: 250, titleScale: 1, badgeTop: 1335, badgeScale: 1 },
+  horizontal: { cx: 960, titleTop: 34, titleScale: 0.78, badgeTop: 935, badgeScale: 0.9 },
+  footage: { cx: 540, titleTop: 250, titleScale: 0.82, badgeTop: 1335, badgeScale: 0.95 },
+  // footage + pill: text pill takes the bottom, so the badge sits under the title
+  pill: { cx: 540, titleTop: 250, titleScale: 0.82, badgeTop: 470, badgeScale: 0.85 },
+} as const;
 const EASE = Easing.bezier(0.16, 1, 0.3, 1);
 const AR_TO_EN = (s: string) => s.replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)));
 
@@ -177,6 +183,8 @@ export const QuranReel: React.FC<ReelProps> = (props) => {
   const pill = footage && textStyle === "pill";
   const L = pill ? LAYOUTS.pill : LAYOUTS[props.layout ?? "vertical"];
   const fontsReady = usePageFonts(props.qpcPages ?? []);
+  const B = BRAND[pill ? "pill" : footage ? "footage" : (props.layout ?? "vertical")];
+  const dur = durationInFrames / fps;
   // one Arabic size for the whole video: the size at which its longest line still fits (no jumping sizes)
   const ayahSize = useMemo(
     () => (fontsReady && props.segments.length
@@ -237,34 +245,6 @@ export const QuranReel: React.FC<ReelProps> = (props) => {
       ) : null}
 
       <AbsoluteFill style={{ opacity: intro * outro }}>
-        {footage ? (
-          <div dir="rtl" style={{ position: "absolute", top: pill ? 1418 : 1290, width: "100%", textAlign: "center",
-            fontFamily: RUQAA, fontSize: 34, color: GOLD, letterSpacing: 0.5 }}>
-            سورة {props.surah.ar}{props.reciter ? ` · ${props.reciter}` : ""}
-          </div>
-        ) : null}
-        {/* top: surah name + handle */}
-        {footage ? null : (
-        <div style={{ position: "absolute", top: L.surahTop, width: "100%", textAlign: "center" }}>
-          <div dir="rtl" style={{ fontFamily: RUQAA, fontSize: L.surahSize, color: GOLD, lineHeight: 1.2 }}>
-            سورة {props.surah.ar}
-          </div>
-          <div
-            style={{
-              fontFamily: INTER,
-              fontWeight: 500,
-              fontSize: 26,
-              letterSpacing: 4,
-              color: "rgba(255,255,255,0.72)",
-              marginTop: 10,
-              textTransform: "uppercase",
-            }}
-          >
-            Surah {props.surah.en} · {props.range[0]}–{props.range[1]}
-          </div>
-        </div>
-        )}
-
         {/* centre: ayah line + translation */}
         {textStyle === "none" ? null : (
         <div
@@ -342,41 +322,15 @@ export const QuranReel: React.FC<ReelProps> = (props) => {
         </div>
         )}
 
-        {/* bottom: reciter (footage shows the imam himself, so it gets the small credit line instead) */}
-        {footage ? null : (<>
-        <div
-          style={{
-            position: "absolute",
-            top: L.reciterTop,
-            width: "100%",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            gap: 26,
-          }}
-        >
-          <div style={{ width: 90, height: 2, background: `linear-gradient(90deg, transparent, ${GOLD})` }} />
-          <div dir="rtl" style={{ fontFamily: RUQAA, fontWeight: 700, fontSize: L.reciterSize, color: "white", lineHeight: 1.3 }}>
-            {props.reciter}
-          </div>
-          <div style={{ width: 90, height: 2, background: `linear-gradient(270deg, transparent, ${GOLD})` }} />
-        </div>
-        <div
-          style={{
-            position: "absolute",
-            top: L.handleTop,
-            width: "100%",
-            textAlign: "center",
-            fontFamily: INTER,
-            fontSize: 26,
-            letterSpacing: 2,
-            color: "rgba(255,255,255,0.65)",
-          }}
-        >
-          {props.handle}
-        </div>
-        </>)}
       </AbsoluteFill>
+
+      <SurahTitle number={props.surah.number} en={props.surah.en} range={props.range} t={t} dur={dur}
+        top={B.titleTop} centerX={B.cx} scale={B.titleScale} />
+      {props.reciter ? (
+        <ReciterBadge photo={props.reciterPhoto === undefined ? "reciter.jpg" : props.reciterPhoto}
+          nameEn={props.reciterEn ?? "Khalid Albaloushi"} nameAr={props.reciter} t={t} dur={dur} fps={fps}
+          top={B.badgeTop} centerX={B.cx} scale={B.badgeScale} />
+      ) : null}
 
       <Audio src={staticFile(props.audio)} />
     </AbsoluteFill>

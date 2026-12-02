@@ -16,7 +16,8 @@ It runs for **€0 a month**: a Cloudflare Worker for the bot, GitHub Actions fo
  You (Telegram)                    Cloudflare Worker                 GitHub Actions
  ──────────────                    ─────────────────                 ──────────────
  send a recording ───────────────► store the job (KV) ─────────────► render.yml
-                                   over 1.5 min? ask the format       1. download the file (Telethon)
+                                   ask: shape → how much → sound      1. download the file (Telethon)
+                                        → preview? → background
                                                                       2. find the surah + ayahs, time every word
                                                                       3. pick the best 30–60 s, or the whole recording
                                                                       4. render with Remotion (headless Chrome)
@@ -36,11 +37,14 @@ It runs for **€0 a month**: a Cloudflare Worker for the bot, GitHub Actions fo
 ### What the bot can make
 | Format | Size | Goes to | When |
 |---|---|---|---|
-| 📱 Parts | 1080×1920, 30–60 s each | Instagram Reels + YouTube Shorts | Default for long recordings: one recording fills several days |
-| 🎬 One vertical video | 1080×1920, up to 3 min | Instagram Reels + YouTube Shorts | Recordings up to 1.5 min, or chosen up to 3 min |
+| 📱 Several reels | 1080×1920, 30–60 s each | Instagram Reels + YouTube Shorts | Recordings over 3 min: you choose how many; one recording fills several days |
+| 🎬 One vertical video | 1080×1920, up to 3 min | Instagram Reels + YouTube Shorts | The whole recording, or the ayahs you pick |
+| 🎥 Original footage | 1080×1920, up to 3 min | Instagram Reels + YouTube Shorts | Videos: the recording's own picture with the text in a frosted panel |
 | 🖥 Horizontal video | 1920×1080, any length | YouTube | Whole surahs; the description gets automatic **ayah chapters** |
 
 The vertical layout stays inside the Reels **safe zone**: nothing in the top 220 px or the bottom 450 px, and no text under the like/comment buttons.
+
+Every video opens with the **surah name in mushaf calligraphy inside a gold cartouche** (the frame draws itself out from its two knots, then the name is written in right to left) and a **reciter badge** with his photo (the photo pops in, a gold ring draws around it, the name panel unrolls). At the end the calligraphy wipes away and the frame undraws, while the badge rolls up into the photo and flips away like a coin (`template/src/Branding.tsx`).
 
 ---
 
@@ -48,13 +52,15 @@ The vertical layout stays inside the Reels **safe zone**: nothing in the top 220
 
 | You do | The bot does |
 |---|---|
-| Send a voice note, audio or video | Makes a preview in about 3–6 minutes. Over 1.5 min, it first asks which format you want. |
+| Send a voice note, audio or video | Asks step by step, then makes a preview in about 3–6 minutes:<br>1. **shape**: 📱 vertical · 🖥 horizontal · 🎥 original footage (videos) · 📱+🖥 both (over 1:30)<br>2. **how much**: 🎬 the whole recording (vertical: up to 3 min) · ✂️ a part (ayah buttons, or type `20-25`) · 🔢 several reels (over 3 min: how many?). Every part starts at the beginning of an ayah.<br>3. **sound**: 🔈 Original · 🎙 Studio 1 · 🎙 Studio 2 → listen to a preview first? → **background** |
 | ✅ Approve | Queues it for the next free daily slot (default 18:00 Dubai) |
 | 🔁 New background · ✂️ Other part · ❌ Reject | Re-renders with another clip · makes the next part of the same recording · drops it |
 | Send a video with the caption `bg` | Adds it to the background library. A video with no recitation offers a button for this too. |
-| `/queue` · `/bgs` · `/settings` | What is scheduled · background count · post time, subtitles, chat status |
+| `/queue` · `/bgs` · `/settings` · `/language` | What is scheduled · background count · post time, subtitles, chat status · the bot's language |
 
-**Talk to it normally** (needs `OPENROUTER_API_KEY`). It answers in Turkish, Arabic or English:
+**Languages:** the first time someone writes, the bot asks for its language: **English, فارسی or العربية**. Every message, button and chat answer then comes in that language, per user (texts: `workers/bot/src/i18n.json`, shared with the GitHub jobs).
+
+**Talk to it normally** (needs `OPENROUTER_API_KEY`). It answers in the language you picked:
 - "make the Instagram caption shorter"
 - "post this one tomorrow at 21:00"
 - "make ayahs 20–25 from the last recording"
@@ -140,7 +146,8 @@ cd template && npm install && cd ..
 - **Tafsir:** al-Muyassar (optional style).
 - **Fonts:**
   - Ayah text: KFGQPC **QPC V2** mushaf page fonts (one per page), with UthmanicHafs as the fallback for the 7 ayahs whose word split differs. Both are downloaded at render time from [quran.com](https://github.com/quran/quran.com-frontend-next), only for the pages a video needs, and are not redistributed here.
-  - Translation: Crimson Pro. Labels: Inter. Reciter name: Aref Ruqaa. All Google Fonts (OFL).
+  - Surah title: Quran.com's surah-name calligraphy font (`sura_names.ttf`, downloaded at render time).
+  - Translation: Crimson Pro. Labels: Inter. Reciter name: El Messiri. All Google Fonts (OFL).
 - **Rendering:** [Remotion](https://www.remotion.dev). Its licence is free for individuals and small teams.
 
 Recordings belong to their reciters. Get the reciter's permission before you post their voice.

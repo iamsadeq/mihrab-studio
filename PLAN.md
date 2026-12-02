@@ -21,6 +21,7 @@ Template fixes:
 - Reciter name stays at y 1290–1410, which is already safe.
 
 ### 3. Long recordings: ask for the format
+(Replaced on 2026-12-02 by the v5 flow in step 8: the shape and the amount are now asked for every recording.)
 When a recording is **longer than 90 s** (Telegram already reports the duration), the bot asks:
 - 📱 **Reels / Shorts:** the best 30–60 s parts, one per day. This is today's flow.
 - 🎬 **One vertical video up to 3 min:** for recordings of 1.5–3 min. Both Reels and Shorts allow up to 3 min.
@@ -193,5 +194,11 @@ Tested 2026-11-30 on full surahs from the reciter's YouTube channel:
    - YouTube: Data API resumable upload.
    - Each platform is posted only once.
    - **Untested until the IG/YT keys are set.**
+
+8. ✅ **Design + flow v5** (2026-12-02, decided by the user).
+   - Surah title: design A, mushaf surah-name calligraphy in a gold cartouche, with intro (frame draws out from its knots, name written in right to left, one light sweep) and outro (name wipes away, frame undraws).
+   - Reciter: design C badge with the sheikh's photo; a different motion (photo pops in on a spring, ring draws, panel unrolls; at the end it rolls up and the photo flips away like a coin). Code: `template/src/Branding.tsx`.
+   - Bot language per user: English / فارسی / العربية, asked at first contact, `/language` to change. Texts in `workers/bot/src/i18n.json`, also used by the GitHub jobs.
+   - Flow: shape first (vertical / horizontal / footage / both), then how much: the whole recording, a part (ayah buttons from an `analyse` run, or typed `20-25`), or several reels for recordings over 3 min (how many? one `batch` run renders them one after another). Every part starts at the beginning of an ayah.
 
 Research behind the tool choices: `reports/Quran recitation alignment tools.md`.

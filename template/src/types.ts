@@ -31,6 +31,8 @@ export type ReelProps = {
   surah: { number: number; ar: string; en: string };
   range: [number, number];
   reciter: string;
+  reciterEn?: string; // Latin name on the badge
+  reciterPhoto?: string | null; // public/ file for the badge photo (default reciter.jpg; null = initial letter)
   handle: string;
   confidence: number;
   segments: Segment[];

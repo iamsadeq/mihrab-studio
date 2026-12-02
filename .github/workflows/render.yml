@@ -8,11 +8,12 @@ on:
   workflow_dispatch:
     inputs:
       job_id: { description: "job id", required: true }
-      action: { description: "new | other | newbg", default: "new" }
+      action: { description: "new | other | newbg | range | newsound | soundpreview | analyse | batch", default: "new" }
       reel_id: { description: "reel id (newbg only)", default: "" }
       format: { description: "parts | vertical_full | long | footage", default: "parts" }
       sound: { description: "studio | studio2 | original (empty = /settings)", default: "" }
       bg: { description: "auto | none | background id", default: "auto" }
+      count: { description: "batch: how many reels (0 = all)", default: "0" }
 
 # No concurrency group: GitHub keeps only one waiting run per group and cancels the rest,
 # so recordings sent close together would be dropped. Each run works on its own job/reel.
@@ -38,6 +39,7 @@ jobs:
       BG: ${{ github.event.client_payload.bg || inputs.bg || 'auto' }}
       FROM_AYAH: ${{ github.event.client_payload.from || 0 }}
       TO_AYAH: ${{ github.event.client_payload.to || 0 }}
+      COUNT: ${{ github.event.client_payload.count || inputs.count || 0 }}
       PYTHONIOENCODING: utf-8
     steps:
       - uses: actions/checkout@v5
@@ -49,12 +51,15 @@ jobs:
           cache-dependency-path: requirements-ci.txt
       - run: pip install -r requirements-ci.txt
 
+      # analyse / soundpreview only find the ayahs (and make audio), so they skip the Remotion setup
       - uses: actions/setup-node@v5
+        if: env.ACTION != 'analyse' && env.ACTION != 'soundpreview'
         with:
           node-version: "22"
           cache: npm
           cache-dependency-path: template/package-lock.json
       - name: Remotion
+        if: env.ACTION != 'analyse' && env.ACTION != 'soundpreview'
         working-directory: template
         run: |
           npm ci --no-audit --no-fund
@@ -62,6 +67,8 @@ jobs:
           # KFGQPC UthmanicHafs v18 (matched to text_qpc_hafs), fetched from quran.com's public repo, not redistributed here
           mkdir -p public/fonts
           curl -sfL -o public/fonts/UthmanicHafs1Ver18.woff2             https://raw.githubusercontent.com/quran/quran.com-frontend-next/production/public/fonts/quran/hafs/uthmanic_hafs/UthmanicHafs1Ver18.woff2
+          # surah-name calligraphy for the title cartouche (text "033" draws surah 33's name)
+          curl -sfL -o public/fonts/sura_names.ttf             https://raw.githubusercontent.com/quran/quran.com-frontend-next/production/public/fonts/quran/surah-names/v1/sura_names.ttf
 
       - name: ffmpeg
         run: command -v ffmpeg || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg)
@@ -73,4 +80,4 @@ jobs:
           key: quran-asr-tiny-int8-58de6db0
 
       - name: Render
-        run: python qrm/ci_render.py --job-id "$JOB_ID" --action "$ACTION" --reel-id "$REEL_ID" --format "$FORMAT" --sound "$SOUND" --bg "$BG" --from "$FROM_AYAH" --to "$TO_AYAH"
+        run: python qrm/ci_render.py --job-id "$JOB_ID" --action "$ACTION" --reel-id "$REEL_ID" --format "$FORMAT" --sound "$SOUND" --bg "$BG" --from "$FROM_AYAH" --to "$TO_AYAH" --count "$COUNT"

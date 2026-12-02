@@ -47,7 +47,7 @@ def ig_token() -> str:
             token = r.json()["access_token"]
             ci.worker("PUT", "ig_token", {"token": token, "refreshed_at": datetime.now(timezone.utc).isoformat()})
         else:
-            ci.say_all("⚠️ Could not refresh the Instagram token. If posts start failing, put a new IG_ACCESS_TOKEN in GitHub.")
+            ci.say_all_t("p_token")
     return token
 
 
@@ -111,7 +111,7 @@ def main() -> None:
     args = ap.parse_args()
     reel = ci.worker("GET", f"reel/{args.reel_id}")
     if not reel or reel.get("status") not in {"approved", "partly_posted", "publishing"}:
-        ci.say_all("⚠️ A reel that was due is not approved any more; skipped.")
+        ci.say_all_t("p_not_approved")
         ci.worker("DELETE", f"queue/{args.reel_id}")
         return
     fmt = reel.get("format", "parts")
@@ -123,7 +123,7 @@ def main() -> None:
                                                                      or (ci.worker("GET", "ig_token") or {}).get("token")))
     if not any(targets.values()):
         ci.worker("PATCH", f"reel/{args.reel_id}", {"status": "approved"})
-        ci.say_all("⚠️ No publishing keys are set for this video, so nothing was posted. It stays in the queue.")
+        ci.say_all_t("p_no_keys")
         return
     video = ci.download(reel["chat_id"], reel["preview_msg_id"], ROOT / "work" / "publish" / f"{args.reel_id}.mp4")
     posted, errors = reel.get("posted", {}), []
@@ -144,11 +144,7 @@ def main() -> None:
     links = "\n".join(f"• {k}: {v}" for k, v in posted.items())
     title = f"Surah {reel['surah_en']} {reel['surah']}:{reel['from']}–{reel['to']}"
     skipped = [n for n, en in targets.items() if not en]
-    note = f"\n(skipped, no keys: {', '.join(skipped)})" if skipped else ""
-    if errors:
-        ci.say_all(f"⚠️ {title}: partly posted.\n{links}\nFailed: " + "; ".join(errors) + "\nI'll retry in 15 minutes (3 tries)." + note)
-    else:
-        ci.say_all(f"✅ Posted {title}\n{links}{note}")
+    report(title, links, errors, "p_skipped", skipped)
 
 
 def publish_with_zernio(reel: dict, reel_id: str, fmt: str) -> None:
@@ -165,8 +161,7 @@ def publish_with_zernio(reel: dict, reel_id: str, fmt: str) -> None:
             ci.worker("DELETE", f"queue/{reel_id}")
             return
         ci.worker("PATCH", f"reel/{reel_id}", {"status": "approved"})
-        ci.say_all(f"⚠️ {title}: no Instagram/YouTube account is connected in Zernio, so nothing was posted. "
-                   "It stays in the queue.")
+        ci.say_all_t("p_zernio_none", title=title)
         return
     video = ci.download(reel["chat_id"], reel["preview_msg_id"], ROOT / "work" / "publish" / f"{reel_id}.mp4")
     url = zernio.upload(video)
@@ -183,12 +178,17 @@ def publish_with_zernio(reel: dict, reel_id: str, fmt: str) -> None:
     if done:
         ci.worker("DELETE", f"queue/{reel_id}")
     links = "\n".join(f"• {k}: {v}" for k, v in posted.items())
-    note = f"\n(not connected in Zernio: {', '.join(missing)})" if missing else ""
-    if errors:
-        ci.say_all(f"⚠️ {title}: partly posted.\n{links}\nFailed: " + "; ".join(errors)
-                   + "\nI'll retry in 15 minutes (3 tries)." + note)
-    else:
-        ci.say_all(f"✅ Posted {title}\n{links}{note}")
+    report(title, links, errors, "p_zernio_missing", missing)
+
+
+def report(title: str, links: str, errors: list[str], note_key: str, note_items: list[str]) -> None:
+    """The posting result to every admin, each in their own language."""
+    for a in ci.admins():
+        lang = ci.lang_of(a)
+        note = ci.t(note_key, lang, list=", ".join(note_items)) if note_items else ""
+        key = "p_partly" if errors else "p_posted"
+        ci.say(ci.t(key, lang, title=title, links=links, errors="; ".join(errors), note=note), chat_id=a)
+
 
 
 if __name__ == "__main__":

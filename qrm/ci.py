@@ -102,6 +102,41 @@ def say_all(text: str, **extra):
     return out
 
 
+# ── Language (the same texts as the bot: workers/bot/src/i18n.json) ──
+
+I18N_FILE = Path(__file__).resolve().parent.parent / "workers" / "bot" / "src" / "i18n.json"
+_strings: dict = {}
+_langs: dict[str, str] = {}
+
+
+def t(key: str, lang: str = "en", **vars) -> str:
+    """One message in the user's language (en / fa / ar); {name} placeholders filled from vars."""
+    if not _strings:
+        _strings.update(json.loads(I18N_FILE.read_text(encoding="utf-8")))
+    entry = _strings.get(key) or {}
+    text = entry.get(lang) or entry.get("en") or key
+    return re.sub(r"\{(\w+)\}", lambda m: str(vars[m.group(1)]) if m.group(1) in vars else m.group(0), text)
+
+
+def lang_of(chat_id) -> str:
+    """The language a user picked in the bot (cached per run); English if unknown."""
+    key = str(chat_id)
+    if key not in _langs:
+        try:
+            _langs[key] = (worker("GET", f"lang/{key}") or {}).get("lang") or "en"
+        except Exception:
+            _langs[key] = "en"
+    return _langs[key]
+
+
+def say_all_t(key: str, **vars):
+    """say_all, but each admin gets the message in their own language."""
+    out = None
+    for a in admins():
+        out = say(t(key, lang_of(a), **vars), chat_id=a)
+    return out
+
+
 BOT_API_MAX_MB = 20     # the Bot API timed out uploading ~30-45 MB previews from GitHub; bigger files go via Telethon
 
 

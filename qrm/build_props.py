@@ -218,7 +218,8 @@ def probe_duration(path: Path) -> float:
 def make_job(job: str, source: Path, start_s: float, end_s: float, background: Path | None, surah: int,
              result: dict[int, list], confidence: float, style: str = "C",
              reciter: str = "القارئ خالد البلوشي", handle: str = "@khalid_albaloushi_",
-             layout: str = "vertical", footage: Path | None = None, text_style: str = "center") -> Path:
+             layout: str = "vertical", footage: Path | None = None, text_style: str = "center", *,
+             reciter_en: str = "Khalid Albaloushi") -> Path:
     """Cut the audio, copy the background, write props.json. `result` times are relative to start_s (ms)."""
     job_dir = ROOT / "template" / "public" / "jobs" / job
     job_dir.mkdir(parents=True, exist_ok=True)
@@ -260,6 +261,7 @@ def make_job(job: str, source: Path, start_s: float, end_s: float, background: P
         "surah": {"number": surah, "ar": CHAPTERS[str(surah)]["ar"], "en": CHAPTERS[str(surah)]["en"]},
         "range": [ayahs[0], ayahs[-1]],
         "reciter": reciter,
+        "reciterEn": reciter_en,
         "handle": handle,
         "confidence": confidence,
         "segments": segments,

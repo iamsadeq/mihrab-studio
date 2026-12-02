@@ -54,7 +54,9 @@ Webhook ve iç API şifreleri bot token'ından türetilir, ayrıca saklanmaz.
 
 ## 6. Kullanım
 - Bota `/start` yaz.
+- **İlk mesaj:** bot önce dilini sorar (English / فارسی / العربية). Her kullanıcı kendi dilini seçer; `/language` ile değişir.
 - **Kayıt gönder:** sesli mesaj, ses dosyası ya da video, uzunluğu fark etmez. Önizleme yaklaşık 3–6 dakikada gelir.
+  Bot adım adım sorar: biçim (📱 dikey · 🖥 yatay · 🎥 orijinal video) → ne kadarı (tamamı · bir bölüm, ayet butonları ya da `20-25` yazarak · 3 dakikadan uzunsa birkaç reel, kaç tane) → ses → önce dinle? → arka plan. Her bölüm bir ayetin başından başlar.
   - ✅ Onayla → kuyruğa girer, her gün **18:00 Dubai** saatinde biri paylaşılır.
   - 🔁 Yeni arka plan · ✂️ Aynı kaydın başka bir bölümü · ❌ Reddet
 - **Arka plan ekle:** videoyu açıklamasına `bg` yazarak gönder. İçinde tilavet olmayan bir video gönderirsen bot da "arka plan olarak kullan" butonu çıkarır.
