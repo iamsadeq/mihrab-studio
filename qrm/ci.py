@@ -168,50 +168,77 @@ def send_audio(path: Path, caption: str, buttons: list[list[dict]], reply_to: in
         return bot("sendAudio", files={"audio": (path.name, f, "audio/mp4")}, **params)
 
 
+# ── Telethon (MTProto): files over the Bot API's 20 MB, up to 2 GB ──
+# Telegram rate-limits bot logins (ImportBotAuthorization): a couple of dozen quick logins and it asks to wait ~45 min.
+# So each run logs in at most once and keeps that client, and small files go through the Bot API with no login.
+
+MAX_FLOOD_WAIT_S = 3600            # a longer wait fails the job; a shorter one is slept through (job timeout 150 min)
+flood_notice = None                 # set by the job: called with the wait in seconds, to tell the user
+_tele: dict = {}
+
+
+def _telethon():
+    """The run's one logged-in Telethon client and its event loop."""
+    if "client" in _tele:
+        return _tele["loop"], _tele["client"]
+    import asyncio, atexit, time
+    from telethon import TelegramClient, errors
+    from telethon.sessions import StringSession
+    loop = asyncio.new_event_loop()
+    asyncio.set_event_loop(loop)
+    client = TelegramClient(StringSession(), int(env("TELEGRAM_API_ID")), env("TELEGRAM_API_HASH"))
+    for attempt in range(2):
+        try:
+            loop.run_until_complete(client.start(bot_token=env("BOT_TOKEN")))
+            break
+        except errors.FloodWaitError as e:
+            if attempt or e.seconds > MAX_FLOOD_WAIT_S:
+                raise
+            print(f"Telegram login flood wait: {e.seconds}s, sleeping")
+            if flood_notice:
+                try:
+                    flood_notice(e.seconds)
+                except Exception:  # noqa: BLE001
+                    pass
+            time.sleep(e.seconds + 5)
+    _tele.update(loop=loop, client=client)
+    atexit.register(lambda: loop.run_until_complete(client.disconnect()))
+    return loop, client
+
+
 def send_video_big(path: Path, caption: str, buttons: list[list[dict]], reply_to: int | None = None,
                    duration: float = 0, width: int = 1920, height: int = 1080, chat_id: int | str | None = None):
     """Telethon upload (up to 2 GB) with the same inline buttons. Returns a Bot-API-shaped dict."""
-    import asyncio
-    from telethon import TelegramClient, Button
-    from telethon.sessions import StringSession
+    from telethon import Button
     from telethon.tl.types import DocumentAttributeVideo
+    loop, client = _telethon()
+    rows = [[Button.inline(b["text"], b["callback_data"].encode()) for b in row] for row in buttons]
+    target = int(chat_id or admins()[0])
+    msg = loop.run_until_complete(client.send_file(
+        target, str(path), caption=caption, parse_mode="html", buttons=rows, reply_to=reply_to,
+        supports_streaming=True, attributes=[DocumentAttributeVideo(int(duration), width, height, supports_streaming=True)]))
+    return {"message_id": msg.id, "chat": {"id": target}}
 
-    async def run():
-        client = TelegramClient(StringSession(), int(env("TELEGRAM_API_ID")), env("TELEGRAM_API_HASH"))
-        await client.start(bot_token=env("BOT_TOKEN"))
+
+def download(chat_id: int, msg_id: int, out: Path, file_id: str | None = None, size: float = 0) -> Path:
+    """The media of a message in the bot's chat. Up to 20 MB with a known file_id: Bot API (no login);
+    otherwise Telethon by message id."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    if file_id and 0 < size <= BOT_API_MAX_MB * 1e6:
         try:
-            rows = [[Button.inline(b["text"], b["callback_data"].encode()) for b in row] for row in buttons]
-            target = int(chat_id or admins()[0])
-            msg = await client.send_file(target, str(path), caption=caption, parse_mode="html",
-                                         buttons=rows, reply_to=reply_to, supports_streaming=True,
-                                         attributes=[DocumentAttributeVideo(int(duration), width, height,
-                                                                            supports_streaming=True)])
-            return {"message_id": msg.id, "chat": {"id": target}}
-        finally:
-            await client.disconnect()
-
-    return asyncio.run(run())
-
-
-# ── Telethon download (any size) ─────────────────────────────────────
-
-def download(chat_id: int, msg_id: int, out: Path) -> Path:
-    """Download the media of a message in the bot's chat, by message id."""
-    import asyncio
-    from telethon import TelegramClient
-    from telethon.sessions import StringSession
-
-    async def run() -> Path:
-        client = TelegramClient(StringSession(), int(env("TELEGRAM_API_ID")), env("TELEGRAM_API_HASH"))
-        await client.start(bot_token=env("BOT_TOKEN"))
-        try:
-            msg = await client.get_messages(int(chat_id), ids=int(msg_id))
-            if not msg or not msg.media:
-                raise SystemExit("the message or its media is gone")
-            out.parent.mkdir(parents=True, exist_ok=True)
-            path = await client.download_media(msg, file=str(out))
-            return Path(path)
-        finally:
-            await client.disconnect()
-
-    return asyncio.run(run())
+            info = bot("getFile", file_id=file_id)
+            dst = out.with_suffix(Path(info["file_path"]).suffix or ".bin")
+            with requests.get(f"https://api.telegram.org/file/bot{env('BOT_TOKEN')}/{info['file_path']}",
+                              stream=True, timeout=300) as r:
+                r.raise_for_status()
+                with open(dst, "wb") as f:
+                    for chunk in r.iter_content(1 << 20):
+                        f.write(chunk)
+            return dst
+        except Exception as e:  # noqa: BLE001
+            print(f"Bot API download failed ({type(e).__name__}); using Telethon")
+    loop, client = _telethon()
+    msg = loop.run_until_complete(client.get_messages(int(chat_id), ids=int(msg_id)))
+    if not msg or not msg.media:
+        raise SystemExit("the message or its media is gone")
+    return Path(loop.run_until_complete(client.download_media(msg, file=str(out))))

@@ -125,7 +125,8 @@ def main() -> None:
         ci.worker("PATCH", f"reel/{args.reel_id}", {"status": "approved"})
         ci.say_all_t("p_no_keys")
         return
-    video = ci.download(reel["chat_id"], reel["preview_msg_id"], ROOT / "work" / "publish" / f"{args.reel_id}.mp4")
+    video = ci.download(reel["chat_id"], reel["preview_msg_id"], ROOT / "work" / "publish" / f"{args.reel_id}.mp4",
+                        reel.get("preview_file_id"), (reel.get("size_mb") or 0) * 1e6)
     posted, errors = reel.get("posted", {}), []
     for name, enabled in targets.items():
         if not enabled or posted.get(name):
@@ -163,7 +164,8 @@ def publish_with_zernio(reel: dict, reel_id: str, fmt: str) -> None:
         ci.worker("PATCH", f"reel/{reel_id}", {"status": "approved"})
         ci.say_all_t("p_zernio_none", title=title)
         return
-    video = ci.download(reel["chat_id"], reel["preview_msg_id"], ROOT / "work" / "publish" / f"{reel_id}.mp4")
+    video = ci.download(reel["chat_id"], reel["preview_msg_id"], ROOT / "work" / "publish" / f"{reel_id}.mp4",
+                        reel.get("preview_file_id"), (reel.get("size_mb") or 0) * 1e6)
     url = zernio.upload(video)
     results = zernio.post(url, targets, reel, privacy=os.environ.get("YT_PRIVACY") or "public")
     errors = []

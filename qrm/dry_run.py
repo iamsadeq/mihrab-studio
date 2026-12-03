@@ -51,7 +51,7 @@ def fake_worker(method: str, path: str, body=None):
         return STATE[k]
 
 
-def fake_download(chat_id, msg_id, out: Path) -> Path:
+def fake_download(chat_id, msg_id, out: Path, file_id=None, size=0) -> Path:
     src = FILES[(int(chat_id), int(msg_id))]
     dst = out.with_suffix(src.suffix)
     dst.parent.mkdir(parents=True, exist_ok=True)

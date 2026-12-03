@@ -54,7 +54,8 @@ def ffmpeg(*args: str) -> None:
 
 
 def prepare_background(chosen: dict, out: Path, layout: str, seconds: float) -> Path:
-    raw = ci.download(chosen["chat_id"], chosen["msg_id"], WORK / "bg_raw" / chosen["id"])
+    raw = ci.download(chosen["chat_id"], chosen["msg_id"], WORK / "bg_raw" / chosen["id"],
+                      chosen.get("file_id"), chosen.get("size") or 0)
     if layout == "horizontal":
         vf = "crop='min(iw,ih*16/9)':'min(ih,iw*9/16)',scale=1920:1080:flags=lanczos,fps=30,format=yuv420p"
     else:
@@ -190,7 +191,8 @@ def render_reel(job: dict, ctx: dict, fmt: str, w: dict, w_index: int | None, so
     reel = {"id": reel_id, "job": job["id"], "format": fmt, "layout": layout, "window_index": w_index, "window": w,
             "surah": surah, "surah_en": ch["en"], "from": w["from"], "to": w["to"], "duration": w["duration"],
             "bg_id": bg_meta["id"] if bg_meta else None, "chat_id": sent["chat"]["id"], "preview_msg_id": sent["message_id"],
-            "caption_msg_id": cap_msg["message_id"], "status": "preview", "size_mb": round(size_mb, 1), "sound": sound,
+            "caption_msg_id": cap_msg["message_id"], "preview_file_id": (sent.get("video") or {}).get("file_id"),
+            "status": "preview", "size_mb": round(size_mb, 1), "sound": sound,
             "lang": lang, "created": time.strftime("%Y-%m-%dT%H:%M:%S"), **caps}
     ci.worker("PUT", f"reel/{reel_id}", reel)
     job["reels"] = job.get("reels", []) + [reel_id]
@@ -223,7 +225,8 @@ def main() -> None:
     tell = lambda key, **v: ci.say(ci.t(key, lang, **v), reply_to_message_id=job["msg_id"], chat_id=job["chat_id"])  # noqa: E731
     work = WORK / args.job_id
     work.mkdir(parents=True, exist_ok=True)
-    src = ci.download(job["chat_id"], job["msg_id"], work / "source")
+    ci.flood_notice = lambda s: tell("tg_wait", m=int(s // 60) + 1)
+    src = ci.download(job["chat_id"], job["msg_id"], work / "source", job.get("file_id"), job.get("size") or 0)
     audio_s = probe_duration(src)
 
     stored = ci.worker("GET", f"result/{args.job_id}") if job.get("windows") is not None else None

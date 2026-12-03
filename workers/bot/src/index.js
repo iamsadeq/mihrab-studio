@@ -157,7 +157,7 @@ async function handleUpdate(update, env) {
   const job = {
     id, chat_id: msg.chat.id, msg_id: msg.message_id, kind, lang: env.LANG,
     file_name: media.file_name || `${kind}.${kind === "voice" ? "ogg" : "mp4"}`,
-    size: media.file_size || 0, duration: media.duration || null, status: "awaiting_format",
+    file_id: media.file_id || null, size: media.file_size || 0, duration: media.duration || null, status: "awaiting_format",
     created: new Date().toISOString(), windows: null, next_window: 0, reels: [],
     is_video: VIDEO_KINDS.includes(kind) && !(kind === "document" && /^audio\//.test(media.mime_type || "")),
   };
@@ -427,7 +427,7 @@ async function handleButton(cq, env) {
   if (action === "addbg") {
     const job = await getJSON(env, `job:${id}`);
     if (!job) return answer(T(env, "not_found"));
-    const n = await addBackground(env, { chat_id: job.chat_id, msg_id: job.msg_id, media: { file_name: job.file_name, file_size: job.size, duration: job.duration } });
+    const n = await addBackground(env, { chat_id: job.chat_id, msg_id: job.msg_id, media: { file_name: job.file_name, file_id: job.file_id, file_size: job.size, duration: job.duration } });
     await setButtons([[{ text: T(env, "added_bg_btn", { n }), callback_data: "noop:0" }]]);
     return answer(T(env, "added_bg"));
   }
@@ -613,7 +613,7 @@ async function showSettings(env) {
 async function addBackground(env, { chat_id, msg_id, media, name }) {
   const bgs = (await getJSON(env, "bgs")) || [];
   if (!bgs.some((b) => b.chat_id === chat_id && b.msg_id === msg_id)) {
-    bgs.push({ id: newId(), chat_id, msg_id, name: name || media.file_name || "clip", size: media.file_size || 0, duration: media.duration || null, uses: 0, last_used: null, added: new Date().toISOString() });
+    bgs.push({ id: newId(), chat_id, msg_id, name: name || media.file_name || "clip", file_id: media.file_id || null, size: media.file_size || 0, duration: media.duration || null, uses: 0, last_used: null, added: new Date().toISOString() });
     await putJSON(env, "bgs", bgs);
   }
   return bgs.length;

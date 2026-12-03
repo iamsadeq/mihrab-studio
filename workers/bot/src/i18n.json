@@ -171,5 +171,6 @@
   "p_posted": {"en": "✅ Posted {title}\n{links}{note}", "fa": "✅ منتشر شد: {title}\n{links}{note}", "ar": "✅ نُشر {title}\n{links}{note}"},
   "p_skipped": {"en": "\n(skipped, no keys: {list})", "fa": "\n(رد شد، کلید ندارد: {list})", "ar": "\n(تُخطّي، لا مفاتيح: {list})"},
   "p_zernio_none": {"en": "⚠️ {title}: no Instagram/YouTube account is connected in Zernio, so nothing was posted. It stays in the queue.", "fa": "⚠️ {title}: هیچ حساب اینستاگرام/یوتیوبی در Zernio وصل نیست، پس چیزی منتشر نشد. در صف می‌ماند.", "ar": "⚠️ {title}: لا يوجد حساب إنستغرام/يوتيوب مربوط في Zernio، فلم يُنشر شيء. يبقى في الطابور."},
-  "p_zernio_missing": {"en": "\n(not connected in Zernio: {list})", "fa": "\n(در Zernio وصل نیست: {list})", "ar": "\n(غير مربوط في Zernio: {list})"}
+  "p_zernio_missing": {"en": "\n(not connected in Zernio: {list})", "fa": "\n(در Zernio وصل نیست: {list})", "ar": "\n(غير مربوط في Zernio: {list})"},
+  "tg_wait": {"en": "⏳ Telegram asked the bot to wait about {m} min (too many videos at once). This video continues by itself after that, no need to tap again.", "fa": "⏳ تلگرام از ربات خواست حدود {m} دقیقه صبر کند (ویدیوهای زیادی هم‌زمان ساخته شد). این ویدیو بعد از آن خودش ادامه پیدا می‌کند، نیازی نیست دوباره بزنید.", "ar": "⏳ طلب تيليغرام من البوت الانتظار نحو {m} دقيقة (فيديوهات كثيرة في وقت واحد). سيكمل هذا الفيديو تلقائيًا بعدها، لا حاجة للضغط مجددًا."}
 }
