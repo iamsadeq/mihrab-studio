@@ -641,6 +641,12 @@ const TOOLS = [
   fn("reply", "Answer a question or explain something. Use for anything that is not one of the actions.", { text: { type: "string" } }, ["text"]),
 ];
 const CONFIRM = new Set(["schedule_reel", "post_now", "unqueue", "set_post_time"]);
+// free models only (user's call, 4 Dec 2026), last = OpenRouter's free router; OpenRouter falls through "models" when one is retired or down (gemini-2.5-flash, 3 Dec 2026)
+const LLM_MODELS = ["google/gemma-4-31b-it:free", "nvidia/nemotron-3-ultra-550b-a55b:free", "openrouter/free"];
+const llmModels = (env) => {
+  const first = env.OPENROUTER_MODEL || LLM_MODELS[0];
+  return { model: first, models: [first, ...LLM_MODELS.filter((m) => m !== first)].slice(0, 3) };
+};
 
 function fn(name, description, properties, required) {
   return { type: "function", function: { name, description, parameters: { type: "object", properties, required } } };
@@ -663,7 +669,7 @@ async function chat(env, text) {
     const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
       method: "POST",
       headers: { authorization: `Bearer ${env.OPENROUTER_API_KEY}`, "content-type": "application/json" },
-      body: JSON.stringify({ model: env.OPENROUTER_MODEL || "google/gemini-2.5-flash", messages, tools: TOOLS, tool_choice: "auto", temperature: 0.2, max_tokens: 800 }),
+      body: JSON.stringify({ ...llmModels(env), messages, tools: TOOLS, tool_choice: "auto", temperature: 0.2, max_tokens: 800 }),
     });
     const raw = await res.text();
     let data;

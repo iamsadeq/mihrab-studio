@@ -70,6 +70,18 @@ def worker(method: str, path: str, body: dict | list | None = None):
     return r.json()
 
 
+# ── LLM (OpenRouter) ─────────────────────────────────────────────────
+# Free models only (user's call, 4 Dec 2026), the last one OpenRouter's own free router. OpenRouter falls through the "models" list when a model is retired or down
+# (google/gemini-2.5-flash was retired on 3 Dec 2026 and broke the chat). OPENROUTER_MODEL (repo variable) wins.
+LLM_MODELS = ["google/gemma-4-31b-it:free", "nvidia/nemotron-3-ultra-550b-a55b:free", "openrouter/free"]
+
+
+def llm_models() -> dict:
+    """{"model": ..., "models": [...]} for an OpenRouter chat request."""
+    first = os.environ.get("OPENROUTER_MODEL") or LLM_MODELS[0]
+    return {"model": first, "models": [first] + [m for m in LLM_MODELS if m != first][:2]}
+
+
 # ── Telegram Bot API ─────────────────────────────────────────────────
 
 def bot(method: str, files: dict | None = None, **params):
@@ -177,6 +189,18 @@ flood_notice = None                 # set by the job: called with the wait in se
 _tele: dict = {}
 
 
+def _run(loop, call):
+    """Run a Telethon call on the run's loop. Inside a running loop every Telethon method returns a coroutine,
+    including start(), which outside one runs itself and returns the client (that broke the 3 Dec version)."""
+    import inspect
+
+    async def go():
+        result = call()
+        return await result if inspect.isawaitable(result) else result
+
+    return loop.run_until_complete(go())
+
+
 def _telethon():
     """The run's one logged-in Telethon client and its event loop."""
     if "client" in _tele:
@@ -189,7 +213,7 @@ def _telethon():
     client = TelegramClient(StringSession(), int(env("TELEGRAM_API_ID")), env("TELEGRAM_API_HASH"))
     for attempt in range(2):
         try:
-            loop.run_until_complete(client.start(bot_token=env("BOT_TOKEN")))
+            _run(loop, lambda: client.start(bot_token=env("BOT_TOKEN")))
             break
         except errors.FloodWaitError as e:
             if attempt or e.seconds > MAX_FLOOD_WAIT_S:
@@ -202,7 +226,7 @@ def _telethon():
                     pass
             time.sleep(e.seconds + 5)
     _tele.update(loop=loop, client=client)
-    atexit.register(lambda: loop.run_until_complete(client.disconnect()))
+    atexit.register(lambda: _run(loop, client.disconnect))
     return loop, client
 
 
@@ -214,7 +238,7 @@ def send_video_big(path: Path, caption: str, buttons: list[list[dict]], reply_to
     loop, client = _telethon()
     rows = [[Button.inline(b["text"], b["callback_data"].encode()) for b in row] for row in buttons]
     target = int(chat_id or admins()[0])
-    msg = loop.run_until_complete(client.send_file(
+    msg = _run(loop, lambda: client.send_file(
         target, str(path), caption=caption, parse_mode="html", buttons=rows, reply_to=reply_to,
         supports_streaming=True, attributes=[DocumentAttributeVideo(int(duration), width, height, supports_streaming=True)]))
     return {"message_id": msg.id, "chat": {"id": target}}
@@ -238,7 +262,7 @@ def download(chat_id: int, msg_id: int, out: Path, file_id: str | None = None, s
         except Exception as e:  # noqa: BLE001
             print(f"Bot API download failed ({type(e).__name__}); using Telethon")
     loop, client = _telethon()
-    msg = loop.run_until_complete(client.get_messages(int(chat_id), ids=int(msg_id)))
+    msg = _run(loop, lambda: client.get_messages(int(chat_id), ids=int(msg_id)))
     if not msg or not msg.media:
         raise SystemExit("the message or its media is gone")
-    return Path(loop.run_until_complete(client.download_media(msg, file=str(out))))
+    return Path(_run(loop, lambda: client.download_media(msg, file=str(out))))

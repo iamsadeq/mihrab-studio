@@ -140,6 +140,7 @@ def llm(en: str, arabic_lines: list[str], glosses: list[str] | None = None) -> l
     if not key or len(arabic_lines) <= 1:
         return None
     import requests
+    import ci  # LLM model list
     words = norm(en).split(" ")
     lines = "\n".join(f"{i + 1}. {a}" + (f"   (word by word: {glosses[i]})" if glosses else "")
                       for i, a in enumerate(arabic_lines))
@@ -150,7 +151,7 @@ def llm(en: str, arabic_lines: list[str], glosses: list[str] | None = None) -> l
     try:
         r = requests.post("https://openrouter.ai/api/v1/chat/completions", timeout=40,
                           headers={"Authorization": f"Bearer {key}"},
-                          json={"model": os.environ.get("OPENROUTER_MODEL") or "google/gemini-2.5-flash",
+                          json={**ci.llm_models(),
                                 "messages": [{"role": "user", "content": prompt}], "temperature": 0,
                                 "max_tokens": 600})
         text = r.json()["choices"][0]["message"]["content"]

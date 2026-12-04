@@ -16,6 +16,8 @@ from pathlib import Path
 
 import requests
 
+import ci  # LLM model list (ci.llm_models)
+
 ROOT = Path(__file__).resolve().parent.parent
 DB = json.loads((ROOT / "data" / "quran.json").read_text(encoding="utf-8"))
 CHAPTERS = json.loads((ROOT / "data" / "chapters.json").read_text(encoding="utf-8"))
@@ -27,7 +29,6 @@ def llm_hook(surah_en: str, first_ayah_en: str) -> tuple[str, str] | None:
     key = os.environ.get("OPENROUTER_API_KEY")
     if not key:
         return None
-    model = os.environ.get("OPENROUTER_MODEL") or "google/gemini-2.5-flash"
     prompt = (
         "Write ONE short, gentle reflection line for a social media caption of a Quran recitation video, "
         f"from Surah {surah_en}. The passage begins (translation): \"{first_ayah_en}\".\n"
@@ -37,7 +38,7 @@ def llm_hook(surah_en: str, first_ayah_en: str) -> tuple[str, str] | None:
     try:
         r = requests.post("https://openrouter.ai/api/v1/chat/completions", timeout=40,
                           headers={"Authorization": f"Bearer {key}"},
-                          json={"model": model, "messages": [{"role": "user", "content": prompt}],
+                          json={**ci.llm_models(), "messages": [{"role": "user", "content": prompt}],
                                 "temperature": 0.7, "max_tokens": 120})
         text = r.json()["choices"][0]["message"]["content"]
         data = json.loads(text[text.index("{"): text.rindex("}") + 1])
