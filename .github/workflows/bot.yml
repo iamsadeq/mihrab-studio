@@ -90,6 +90,6 @@ jobs:
             -d "secret_token=$WEBHOOK_SECRET" \
             -d 'allowed_updates=["message","callback_query"]' | jq '{ok, description}'
           curl -sf "https://api.telegram.org/bot$BOT_TOKEN/setMyCommands" -H "content-type: application/json" \
-            -d '{"commands":[{"command":"queue","description":"What is scheduled"},{"command":"bgs","description":"Background library"},{"command":"settings","description":"Post time, subtitles, chat"},{"command":"help","description":"How it works"}]}' | jq '{ok}'
+            -d '{"commands":[{"command":"queue","description":"What is scheduled"},{"command":"bgs","description":"Background library"},{"command":"settings","description":"Post time, subtitles, chat"},{"command":"language","description":"Bot language"},{"command":"profile","description":"Which reciter you are"},{"command":"reset","description":"Choose language and reciter again"},{"command":"help","description":"How it works"}]}' | jq '{ok}'
           curl -sf "https://api.telegram.org/bot$BOT_TOKEN/getWebhookInfo" \
             | jq '{pending: .result.pending_update_count, last_error: .result.last_error_message}'

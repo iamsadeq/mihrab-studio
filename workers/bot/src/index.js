@@ -20,6 +20,7 @@
 // with INTERNAL_SECRET. All texts live in i18n.json (shared with the Python jobs).
 
 import STR from "./i18n.json";
+import PROFILES_FILE from "./profiles.json";
 
 const MEDIA_KINDS = ["audio", "voice", "video", "video_note", "document"];
 const ASK_BOTH_OVER_S = 90;
@@ -28,6 +29,10 @@ const DEFAULT_SETTINGS = { style: "A", sound: "studio", post_hour: 18, post_minu
 const VIDEO_KINDS = ["video", "video_note", "document"];
 const SOUNDS = ["original", "studio", "studio2"];
 const LANGS = ["en", "fa", "ar"];
+// reciter profiles (profiles.json, shared with the GitHub jobs): each user picks one after the language
+const PROFILES = Object.fromEntries(Object.entries(PROFILES_FILE).filter(([k]) => !k.startsWith("_")));
+const DEFAULT_PROFILE = "khalid";
+const profileOf = (r) => (r && PROFILES[r.profile] ? r.profile : DEFAULT_PROFILE);
 
 export default {
   async fetch(request, env) {
@@ -67,9 +72,20 @@ const tr = (lang, key, vars = {}) => {
 };
 const T = (env, key, vars) => tr(env.LANG || "en", key, vars);
 const getLang = async (env, chat) => (chat ? await env.STATE.get(`lang:${chat}`) : null);
+const getProfile = async (env, chat) => {
+  const p = chat ? await env.STATE.get(`profile:${chat}`) : null;
+  return p && PROFILES[p] ? p : null;
+};
+const reciterName = (env, p) => (PROFILES[p] || PROFILES[DEFAULT_PROFILE]).name[env.LANG || "en"] || PROFILES[p].name.en;
 const soundLabel = (env, s) => T(env, `sound_${s}`);
 const toAscii = (s) => String(s).replace(/[٠-٩]/g, (d) => "٠١٢٣٤٥٦٧٨٩".indexOf(d)).replace(/[۰-۹]/g, (d) => "۰۱۲۳۴۵۶۷۸۹".indexOf(d));
 const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
+
+function askProfile(env) {
+  return say(env, T(env, "profile_ask"), {
+    reply_markup: { inline_keyboard: Object.keys(PROFILES).map((p) => [{ text: `🎙 ${reciterName(env, p)}`, callback_data: `prf:${p}` }]) },
+  });
+}
 
 function askLanguage(env) {
   return say(env, tr("en", "lang_ask"), {
@@ -103,21 +119,32 @@ const broadcastT = async (env, key, vars = {}) => {
 async function handleUpdate(update, env) {
   if (update.callback_query) {
     const cqChat = String(update.callback_query.message?.chat?.id || "");
-    return handleButton(update.callback_query, { ...env, CHAT: cqChat, LANG: (await getLang(env, cqChat)) || "en" });
+    return handleButton(update.callback_query, { ...env, CHAT: cqChat, LANG: (await getLang(env, cqChat)) || "en",
+      PROFILE: (await getProfile(env, cqChat)) || DEFAULT_PROFILE });
   }
   const msg = update.message;
   if (!msg) return;
   const chatId = String(msg.chat.id);
-  env = { ...env, CHAT: chatId, LANG: (await getLang(env, chatId)) || "en" };
+  env = { ...env, CHAT: chatId, LANG: (await getLang(env, chatId)) || "en", PROFILE: (await getProfile(env, chatId)) || DEFAULT_PROFILE };
   if (!isAdmin(env, msg.chat.id)) {
     await tg(env, "sendMessage", { chat_id: msg.chat.id, text: tr("en", "private") });
     return;
   }
   const text = (msg.text || "").trim();
   if (text.startsWith("/language")) return askLanguage(env);
+  if (text.startsWith("/profile")) return askProfile(env);
+  if (text.startsWith("/reset")) {                       // pick language and reciter again
+    for (const k of ["lang", "profile", "pending_update", "awaiting_range", "awaiting_bg_job"]) await env.STATE.delete(`${k}:${chatId}`);
+    await say(env, T(env, "reset_done"));
+    return askLanguage({ ...env, LANG: "en" });
+  }
   if (!(await getLang(env, chatId))) {                   // first contact: language first, then carry on with the message
     if (!text.startsWith("/")) await putJSON(env, `pending_update:${chatId}`, update);
     return askLanguage(env);
+  }
+  if (!(await getProfile(env, chatId))) {                // then the reciter profile, then carry on
+    if (!text.startsWith("/")) await putJSON(env, `pending_update:${chatId}`, update);
+    return askProfile(env);
   }
   if (text.startsWith("/start") || text.startsWith("/help")) return say(env, T(env, "help"));
   if (text.startsWith("/queue")) return showQueue(env);
@@ -155,7 +182,7 @@ async function handleUpdate(update, env) {
 
   const id = newId();
   const job = {
-    id, chat_id: msg.chat.id, msg_id: msg.message_id, kind, lang: env.LANG,
+    id, chat_id: msg.chat.id, msg_id: msg.message_id, kind, lang: env.LANG, profile: env.PROFILE,
     file_name: media.file_name || `${kind}.${kind === "voice" ? "ogg" : "mp4"}`,
     file_id: media.file_id || null, size: media.file_size || 0, duration: media.duration || null, status: "awaiting_format",
     created: new Date().toISOString(), windows: null, next_window: 0, reels: [],
@@ -329,6 +356,22 @@ async function handleButton(cq, env) {
     await mark(tr(id, "lang_name"));
     await answer("");
     await say(env, T(env, "lang_set"));
+    if (!(await getProfile(env, env.CHAT))) return askProfile(env);
+    const pending = await getJSON(env, `pending_update:${env.CHAT}`);
+    if (pending) {
+      await env.STATE.delete(`pending_update:${env.CHAT}`);
+      return handleUpdate(pending, env);
+    }
+    return say(env, T(env, "help"));
+  }
+
+  if (action === "prf") {
+    if (!PROFILES[id]) return answer("");
+    await env.STATE.put(`profile:${env.CHAT}`, id);
+    env = { ...env, PROFILE: id };
+    await mark(reciterName(env, id));
+    await answer("");
+    await say(env, T(env, "profile_set", { name: reciterName(env, id) }) + (PROFILES[id].publish ? "" : "\n" + T(env, "q_not_connected")));
     const pending = await getJSON(env, `pending_update:${env.CHAT}`);
     if (pending) {
       await env.STATE.delete(`pending_update:${env.CHAT}`);
@@ -521,9 +564,10 @@ async function queueReels(env) {
   return reels.sort((a, b) => (a.scheduled_at || "").localeCompare(b.scheduled_at || ""));
 }
 
-async function nextFreeSlot(env, excludeId = null) {
+async function nextFreeSlot(env, excludeId = null, profile = DEFAULT_PROFILE) {
   const s = await settings(env);
-  const taken = new Set((await queueReels(env)).filter((r) => r.id !== excludeId && r.scheduled_at).map((r) => localDay(new Date(r.scheduled_at), s)));
+  const taken = new Set((await queueReels(env)).filter((r) => r.id !== excludeId && r.scheduled_at && profileOf(r) === profile)
+    .map((r) => localDay(new Date(r.scheduled_at), s)));
   const now = new Date();
   const local = toLocal(now, s);
   for (let i = 0; i < 400; i++) {
@@ -540,7 +584,7 @@ async function approve(env, reel, when = null) {
   await putJSON(env, "queue", queue);
   reel.status = "approved";
   reel.approved = reel.approved || new Date().toISOString();
-  reel.scheduled_at = when || (await nextFreeSlot(env, reel.id));
+  reel.scheduled_at = when || (await nextFreeSlot(env, reel.id, profileOf(reel)));
   reel.custom_time = !!when;          // chosen by chat: keeps its time when the daily slot moves
   reel.attempts = 0;
   await putJSON(env, `reel:${reel.id}`, reel);
@@ -562,12 +606,12 @@ async function tick(env) {
   for (const r of await queueReels(env)) {
     if (r.status === "publishing" && now - new Date(r.publishing_since) > 2 * 3600000) r.status = "approved"; // job died
     const due = ["approved", "partly_posted"].includes(r.status) && r.scheduled_at && new Date(r.scheduled_at) <= now;
-    if (!due) continue;
+    if (!due || !PROFILES[profileOf(r)].publish) continue;      // a reciter with no posting set up keeps his queue
     if ((r.attempts || 0) >= 3) {
       r.status = "failed";
       await putJSON(env, `reel:${r.id}`, r);
       await unqueue(env, { ...r, status: "failed" });
-      await broadcastT(env, "q_failed3", { title: `${r.surah_en} ${r.surah}:${r.from}–${r.to}` });
+      await notifyProfile(env, profileOf(r), "q_failed3", { title: `${r.surah_en} ${r.surah}:${r.from}–${r.to}` });
       continue;
     }
     r.status = "publishing";
@@ -582,18 +626,30 @@ async function tick(env) {
   const local = toLocal(now, s);
   const minutesFromPost = (local.getUTCHours() * 60 + local.getUTCMinutes()) - (s.post_hour * 60 + s.post_minute);
   if (minutesFromPost >= 0 && minutesFromPost < 15) {
-    const left = (await queueReels(env)).filter((r) => r.status === "approved").length;
-    if (left === 0) await broadcastT(env, "q_empty");
-    else if (left <= 3) await broadcastT(env, "q_low", { n: left });
+    for (const p of Object.keys(PROFILES)) {
+      if (!PROFILES[p].publish) continue;
+      const left = (await queueReels(env)).filter((r) => r.status === "approved" && profileOf(r) === p).length;
+      if (left === 0) await notifyProfile(env, p, "q_empty");
+      else if (left <= 3) await notifyProfile(env, p, "q_low", { n: left });
+    }
+  }
+}
+
+/** A message to the users whose profile is this reciter, each in their own language. */
+async function notifyProfile(env, profile, key, vars = {}) {
+  for (const id of admins(env)) {
+    if (((await getProfile(env, id)) || DEFAULT_PROFILE) !== profile) continue;
+    await say({ ...env, CHAT: id }, tr((await getLang(env, id)) || "en", key, vars));
   }
 }
 
 async function showQueue(env) {
   const s = await settings(env);
-  const reels = await queueReels(env);
-  if (!reels.length) return say(env, T(env, "q_empty"));
+  const reels = (await queueReels(env)).filter((r) => profileOf(r) === env.PROFILE);
+  const note = PROFILES[env.PROFILE].publish ? "" : "\n" + T(env, "q_not_connected");
+  if (!reels.length) return say(env, T(env, "q_empty") + note);
   const lines = reels.map((r, i) => `${i + 1}. ${r.scheduled_at ? fmtLocal(r.scheduled_at, s) : "?"} · ${r.format === "long" ? "🖥" : "📱"} Surah ${r.surah_en} ${r.surah}:${r.from}–${r.to}${r.status !== "approved" ? ` (${r.status})` : ""}`);
-  return say(env, `${T(env, "q_title", { tz: s.tz_label })}\n${lines.join("\n")}`);
+  return say(env, `${T(env, "q_title", { tz: s.tz_label })} · ${reciterName(env, env.PROFILE)}\n${lines.join("\n")}${note}`);
 }
 
 async function showBackgrounds(env) {
@@ -605,7 +661,7 @@ async function showSettings(env) {
   const s = await settings(env);
   return say(env, T(env, "settings", {
     time: hhmm(s.post_hour, s.post_minute), tz: s.tz_label, style: T(env, `style_${s.style}`),
-    sound: soundLabel(env, s.sound), lang: T(env, "lang_name"),
+    sound: soundLabel(env, s.sound), lang: T(env, "lang_name"), reciter: reciterName(env, env.PROFILE),
     chat: env.OPENROUTER_API_KEY ? T(env, "on") : T(env, "off_no_key"),
   }));
 }
@@ -713,7 +769,7 @@ async function chat(env, text) {
 
 async function chatContext(env, s) {
   const now = new Date();
-  const queue = (await queueReels(env)).map((r) => ({ id: r.id, surah: `${r.surah_en} ${r.surah}:${r.from}-${r.to}`, format: r.format, status: r.status, posts_at_local: r.scheduled_at ? fmtLocal(r.scheduled_at, s) : null }));
+  const queue = (await queueReels(env)).filter((r) => profileOf(r) === env.PROFILE).map((r) => ({ id: r.id, surah: `${r.surah_en} ${r.surah}:${r.from}-${r.to}`, format: r.format, status: r.status, posts_at_local: r.scheduled_at ? fmtLocal(r.scheduled_at, s) : null }));
   const recentIds = (await getJSON(env, "recent_reels")) || [];
   const recent = [];
   for (const id of recentIds.slice(-5)) {
@@ -723,6 +779,7 @@ async function chatContext(env, s) {
   const lastJobId = (await getJSON(env, `last_job:${env.CHAT}`)) || (await getJSON(env, "last_job"));
   const job = lastJobId ? await getJSON(env, `job:${lastJobId}`) : null;
   return {
+    reciter: PROFILES[env.PROFILE].reciter_en, posting_connected: PROFILES[env.PROFILE].publish,
     now_local: fmtLocal(now.toISOString(), s), today_local: localDay(now, s), timezone: s.tz_label,
     daily_post_time: hhmm(s.post_hour, s.post_minute), subtitle_style: s.style,
     queue, recent_reels: recent,
@@ -766,6 +823,7 @@ async function execute(env, name, a, confirmed) {
       return T(env, "x_scheduled", { label, when: fmtLocal(when.toISOString(), s), tz: s.tz_label });
     }
     case "post_now": {
+      if (!PROFILES[profileOf(reel)].publish) return T(env, "q_not_connected");
       await approve(env, reel, new Date().toISOString());
       reel.status = "publishing";
       reel.publishing_since = new Date().toISOString();
@@ -890,7 +948,7 @@ async function handleInternal(request, url, env) {
     return json({ result: await execute(env, body.action, body.args || {}, !!body.confirmed) });
   }
   if (kind === "tick" && method === "POST") {
-    await mark(env);
+    await tick(env);
     return json({ ok: true });
   }
   return json({ error: "unknown" }, 404);

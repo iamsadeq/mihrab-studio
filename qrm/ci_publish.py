@@ -115,8 +115,15 @@ def main() -> None:
         ci.worker("DELETE", f"queue/{args.reel_id}")
         return
     fmt = reel.get("format", "parts")
-    if os.environ.get("ZERNIO_API_KEY"):
+    prof = ci.profile(reel)
+    key = os.environ.get(prof.get("zernio_env") or "")
+    if prof.get("publish") and key:
+        os.environ["ZERNIO_API_KEY"] = key           # zernio.py reads this one
         return publish_with_zernio(reel, args.reel_id, fmt)
+    if prof["key"] != ci.DEFAULT_PROFILE or not prof.get("publish"):
+        # the direct IG/YT secrets belong to the default reciter: never post another reciter's video with them
+        ci.worker("PATCH", f"reel/{args.reel_id}", {"status": "approved"})
+        return
     targets = {"youtube": bool(os.environ.get("YT_REFRESH_TOKEN"))}
     if fmt != "long":
         targets["instagram"] = bool(os.environ.get("IG_USER_ID") and (os.environ.get("IG_ACCESS_TOKEN")

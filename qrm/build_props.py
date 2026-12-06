@@ -219,7 +219,7 @@ def make_job(job: str, source: Path, start_s: float, end_s: float, background: P
              result: dict[int, list], confidence: float, style: str = "C",
              reciter: str = "القارئ خالد البلوشي", handle: str = "@khalid_albaloushi_",
              layout: str = "vertical", footage: Path | None = None, text_style: str = "center", *,
-             reciter_en: str = "Khalid Albaloushi") -> Path:
+             reciter_en: str = "Khalid Albaloushi", reciter_photo: str | None = "reciter.jpg") -> Path:
     """Cut the audio, copy the background, write props.json. `result` times are relative to start_s (ms)."""
     job_dir = ROOT / "template" / "public" / "jobs" / job
     job_dir.mkdir(parents=True, exist_ok=True)
@@ -262,6 +262,7 @@ def make_job(job: str, source: Path, start_s: float, end_s: float, background: P
         "range": [ayahs[0], ayahs[-1]],
         "reciter": reciter,
         "reciterEn": reciter_en,
+        "reciterPhoto": reciter_photo,
         "handle": handle,
         "confidence": confidence,
         "segments": segments,

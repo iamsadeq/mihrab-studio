@@ -39,7 +39,6 @@ from studio import process as process_sound, SOUNDS  # noqa: E402
 WORK = ROOT / "work"
 BOT_UPLOAD_MB = 20           # above this the preview goes up through Telethon (up to 2 GB)
 MAX_VERTICAL_S = 180         # Reels and Shorts both allow up to 3 minutes
-RECITER_AR, RECITER_EN, HANDLE = "القارئ خالد البلوشي", "Khalid Al-Baloushi", "@khalid_albaloushi_"
 VIDEO_KINDS = {"video", "video_note", "document"}
 NPX = "npx.cmd" if sys.platform == "win32" else "npx"
 
@@ -144,6 +143,8 @@ def render_reel(job: dict, ctx: dict, fmt: str, w: dict, w_index: int | None, so
     lang, src, work, result, surah, score, windows = (ctx[k] for k in ("lang", "src", "work", "result", "surah",
                                                                         "score", "windows"))
     t0 = time.time()
+    prof = ci.profile(job)                     # the reciter this user picked in the bot
+    RECITER_AR, RECITER_EN, HANDLE = prof["reciter_ar"], prof["reciter_en"], prof["handle"]
     layout = "horizontal" if fmt == "long" else "vertical"
     composition = "QuranLong" if fmt == "long" else "QuranReel"
     footage = fmt == "footage"
@@ -162,7 +163,8 @@ def render_reel(job: dict, ctx: dict, fmt: str, w: dict, w_index: int | None, so
     cut = cut_result(result, w)
     props = make_job(f"{job['id']}_{reel_id}", audio, w["start"], w["end"], bg_path, surah, cut, score, ctx["style"],
                      RECITER_AR, HANDLE, layout, footage=src if footage else None,
-                     text_style="pill" if footage else "center")
+                     text_style="pill" if footage else "center", reciter_en=prof["badge_en"],
+                     reciter_photo=prof.get("photo"))
     out = work / f"{reel_id}.mp4"
     render(props, out, composition)
 
@@ -193,7 +195,7 @@ def render_reel(job: dict, ctx: dict, fmt: str, w: dict, w_index: int | None, so
             "bg_id": bg_meta["id"] if bg_meta else None, "chat_id": sent["chat"]["id"], "preview_msg_id": sent["message_id"],
             "caption_msg_id": cap_msg["message_id"], "preview_file_id": (sent.get("video") or {}).get("file_id"),
             "status": "preview", "size_mb": round(size_mb, 1), "sound": sound,
-            "lang": lang, "created": time.strftime("%Y-%m-%dT%H:%M:%S"), **caps}
+            "lang": lang, "profile": prof["key"], "created": time.strftime("%Y-%m-%dT%H:%M:%S"), **caps}
     ci.worker("PUT", f"reel/{reel_id}", reel)
     job["reels"] = job.get("reels", []) + [reel_id]
     ci.worker("PATCH", f"job/{job['id']}", {"reels": job["reels"], "last_reel": reel_id})

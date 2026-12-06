@@ -70,6 +70,20 @@ def worker(method: str, path: str, body: dict | list | None = None):
     return r.json()
 
 
+# ── Reciter profiles (workers/bot/src/profiles.json, shared with the bot) ──
+
+PROFILES_FILE = Path(__file__).resolve().parent.parent / "workers" / "bot" / "src" / "profiles.json"
+DEFAULT_PROFILE = "khalid"
+
+
+def profile(record: dict | None) -> dict:
+    """The reciter profile of a job or reel ({"key": ..., "reciter_ar": ..., ...}); Khalid for old records."""
+    all_ = {k: v for k, v in json.loads(PROFILES_FILE.read_text(encoding="utf-8")).items() if not k.startswith("_")}
+    key = (record or {}).get("profile")
+    key = key if key in all_ else DEFAULT_PROFILE
+    return {"key": key, **all_[key]}
+
+
 # ── LLM (OpenRouter) ─────────────────────────────────────────────────
 # Free models only (user's call, 4 Dec 2026), the last one OpenRouter's own free router. OpenRouter falls through the "models" list when a model is retired or down
 # (google/gemini-2.5-flash was retired on 3 Dec 2026 and broke the chat). OPENROUTER_MODEL (repo variable) wins.

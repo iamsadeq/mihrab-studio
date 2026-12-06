@@ -56,9 +56,11 @@ Every video opens with the **surah name in mushaf calligraphy inside a gold cart
 | ✅ Approve | Queues it for the next free daily slot (default 18:00 Dubai) |
 | 🔁 New background · ✂️ Other part · ❌ Reject | Re-renders with another clip · makes the next part of the same recording · drops it |
 | Send a video with the caption `bg` | Adds it to the background library. A video with no recitation offers a button for this too. |
-| `/queue` · `/bgs` · `/settings` · `/language` | What is scheduled · background count · post time, subtitles, chat status · the bot's language |
+| `/queue` · `/bgs` · `/settings` · `/language` · `/profile` · `/reset` | Your reciter's queue · background count · settings · the bot's language · which reciter you are · start over |
 
 **Languages:** the first time someone writes, the bot asks for its language: **English, فارسی or العربية**. Every message, button and chat answer then comes in that language, per user (texts: `workers/bot/src/i18n.json`, shared with the GitHub jobs).
+
+**Reciter profiles:** after the language, each user picks which reciter they are (`workers/bot/src/profiles.json`: now Khalid Al-Baloushi and Hassan Zoraghi). The profile sets the badge name and photo (a gold initial when there is no photo), the captions, and a separate daily queue. A reciter with `publish: false` keeps approved videos in his queue until his Zernio key (`zernio_env`, a GitHub secret) is added. `/profile` switches, `/reset` asks language and reciter again.
 
 **Talk to it normally** (needs `OPENROUTER_API_KEY`). It answers in the language you picked:
 - "make the Instagram caption shorter"

@@ -1,6 +1,7 @@
 import { loadFont } from "@remotion/fonts";
 import { loadFont as loadInter } from "@remotion/google-fonts/Inter";
 import { loadFont as loadMessiri } from "@remotion/google-fonts/ElMessiri";
+import { loadFont as loadAmiri } from "@remotion/google-fonts/Amiri";
 import { measureText } from "@remotion/layout-utils";
 import { Easing, Img, interpolate, spring, staticFile } from "remotion";
 
@@ -8,6 +9,8 @@ import { Easing, Img, interpolate, spring, staticFile } from "remotion";
 loadFont({ family: "SuraNames", url: staticFile("fonts/sura_names.ttf") });
 const { fontFamily: INTER } = loadInter("normal", { weights: ["500", "600"], subsets: ["latin"] });
 const { fontFamily: MESSIRI } = loadMessiri("normal", { weights: ["500"], subsets: ["arabic"] });
+// the gold initial when a reciter has no photo yet
+const { fontFamily: AMIRI } = loadAmiri("normal", { weights: ["700"], subsets: ["arabic"] });
 
 const GOLD = "#E9C979";
 const GOLD_LIGHT = "#F3DC9A";
@@ -135,8 +138,9 @@ export const ReciterBadge: React.FC<{
           borderRadius: "50%", objectFit: "cover" }} />
       ) : (
         <div style={{ position: "absolute", inset: 1, borderRadius: "50%", display: "flex", alignItems: "center",
-          justifyContent: "center", background: `linear-gradient(135deg, ${GOLD_LIGHT}, #a8823a)`, fontFamily: MESSIRI,
-          fontSize: 34, color: "#1a1408" }}>{nameAr.replace(/^القارئ\s*/, "").slice(0, 1)}</div>
+          justifyContent: "center", background: `linear-gradient(135deg, ${GOLD_LIGHT}, #a8823a)`, fontFamily: AMIRI,
+          fontWeight: 700, fontSize: 46, lineHeight: 1, paddingBottom: 6, color: "#1a1408",
+          boxShadow: "inset 0 0 0 2px rgba(26,20,8,0.25)" }}>{nameAr.replace(/^القارئ\s*/, "").slice(0, 1)}</div>
       )}
     </div>
   );

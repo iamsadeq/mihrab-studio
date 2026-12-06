@@ -1,0 +1,23 @@
+{
+  "_note": "Reciter profiles. Each bot user picks one (after the language); it sets the badge, the captions, the daily queue and where posts go. publish=false keeps approved videos in the queue without posting (no Zernio key yet). zernio_env = the GitHub secret with that reciter's Zernio API key.",
+  "khalid": {
+    "name": {"en": "Khalid Al-Baloushi", "fa": "خالد البلوشی", "ar": "خالد البلوشي"},
+    "reciter_ar": "القارئ خالد البلوشي",
+    "reciter_en": "Khalid Al-Baloushi",
+    "badge_en": "Khalid Albaloushi",
+    "handle": "@khalid_albaloushi_",
+    "photo": "reciter.jpg",
+    "publish": true,
+    "zernio_env": "ZERNIO_API_KEY"
+  },
+  "hassan": {
+    "name": {"en": "Hassan Zoraghi", "fa": "حسان زروقی", "ar": "حسان زروقي"},
+    "reciter_ar": "القارئ حسان زروقي",
+    "reciter_en": "Hassan Zoraghi",
+    "badge_en": "Hassan Zoraghi",
+    "handle": "@hassan.zoraghi",
+    "photo": null,
+    "publish": false,
+    "zernio_env": "ZERNIO_API_KEY_HASSAN"
+  }
+}

@@ -91,6 +91,7 @@ def main() -> None:
     ap.add_argument("--bg-choice", default="auto", help="auto | none | a background id")
     ap.add_argument("--chat", type=int, default=1, help="pretend the recording came from this chat")
     ap.add_argument("--lang", default="en", choices=["en", "fa", "ar"])
+    ap.add_argument("--profile", default="khalid", help="reciter profile key (workers/bot/src/profiles.json)")
     args = ap.parse_args()
     ci.worker, ci.download, ci.say, ci.send_video = fake_worker, fake_download, fake_say, fake_send_video
     ci.send_video_big = fake_send_video
@@ -104,7 +105,7 @@ def main() -> None:
     FILES[(args.chat, 1)] = args.recording.resolve()
     kind = "video" if args.recording.suffix.lower() in {".mp4", ".mov"} else "audio"
     STATE["job:dry"] = {"id": "dry", "chat_id": args.chat, "msg_id": 1, "kind": kind, "file_name": args.recording.name,
-                        "status": "queued", "windows": None, "next_window": 0, "reels": [], "lang": args.lang}
+                        "status": "queued", "windows": None, "next_window": 0, "reels": [], "lang": args.lang, "profile": args.profile}
     for i, bg in enumerate(args.bg, start=2):
         FILES[(1, i)] = bg.resolve()
         STATE["bgs"].append({"id": f"bg{i}", "chat_id": 1, "msg_id": i, "name": bg.name, "duration": 15, "uses": 0,
