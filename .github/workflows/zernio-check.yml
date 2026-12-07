@@ -3,13 +3,19 @@ name: zernio-check
 # Lists the Instagram/YouTube accounts connected in Zernio. Posts nothing. Run it by hand after connecting accounts.
 on:
   workflow_dispatch:
+    inputs:
+      reciter:
+        description: "Whose Zernio key to check"
+        type: choice
+        options: [khalid, hassan]
+        default: khalid
 
 jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
-      ZERNIO_API_KEY: ${{ secrets.ZERNIO_API_KEY }}
+      ZERNIO_API_KEY: ${{ inputs.reciter == 'hassan' && secrets.ZERNIO_API_KEY_HASSAN || secrets.ZERNIO_API_KEY }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6

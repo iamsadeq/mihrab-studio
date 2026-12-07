@@ -68,7 +68,7 @@ await voice(111, 300);
 show("5-min recording → shape", 111);
 ok(job(111).profile === "khalid", "Khalid's job has his profile");
 
-// 3. queues: one daily slot per reciter; Hassan's reels are never handed to publish (no posting yet)
+// 3. queues: one daily slot per reciter; each reciter's due reel is handed to publish on its own
 const due = new Date(Date.now() - 60000).toISOString();
 await internal("PUT", "reel/k1", { id: "k1", profile: "khalid", format: "parts", sound: "studio", surah: 56, surah_en: "Al-Waqiah", from: 1, to: 5, status: "preview" });
 await internal("PUT", "reel/h1", { id: "h1", profile: "hassan", format: "parts", sound: "studio", surah: 18, surah_en: "Al-Kahf", from: 1, to: 5, status: "preview" });
@@ -80,8 +80,7 @@ for (const id of ["k1", "h1"]) kv.set(`reel:${id}`, JSON.stringify({ ...JSON.par
 const before = dispatched.length;
 await internal("POST", "tick");
 const pubs = dispatched.slice(before).filter((d) => d.event_type === "publish").map((d) => d.client_payload.reel_id);
-ok(pubs.length === 1 && pubs[0] === "k1", "tick publishes Khalid's due reel only");
-ok(JSON.parse(kv.get("reel:h1")).status === "approved", "Hassan's reel waits in his queue");
+ok(pubs.length === 2 && pubs.includes("k1") && pubs.includes("h1"), "tick publishes both reciters' due reels");
 await text(333, "/queue");
 show("Hassan's /queue", 333);
 await text(111, "/queue");

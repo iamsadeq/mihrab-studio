@@ -17,7 +17,7 @@
     "badge_en": "Hassan Zoraghi",
     "handle": "@hassan.zoraghi",
     "photo": null,
-    "publish": false,
+    "publish": true,
     "zernio_env": "ZERNIO_API_KEY_HASSAN"
   }
 }
