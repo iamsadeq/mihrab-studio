@@ -5,7 +5,7 @@
 //   1. shape: 📱 vertical · 🖥 horizontal · 🎥 original footage (videos) · 📱+🖥 both (over 1:30)
 //   2. how much: 🎬 whole recording (vertical only up to 3 min) · ✂️ a part (ayah buttons or typed "20-25")
 //      · 🔢 several reels (over 3 min; how many?). Every part starts at the beginning of an ayah.
-//   3. sound: 🔈 Original · 🎙 Studio 1 (matched to the Alaa Al-Mizjaji reel) · 🎙 Studio 2
+//   3. sound: 🔈 Original · 🎙 Studio 1 · 🎙 Studio 2
 //   4. for Studio 1/2: listen to a sound preview first? (render.yml action "soundpreview", which also finds the ayahs)
 //   5. background: 🎞 library (auto) · 📤 send one now · 🌑 plain dark (skipped for original footage)
 //   6. render.yml makes the video(s).
@@ -693,7 +693,7 @@ const TOOLS = [
   }, ["from", "to"]),
   fn("render_next_part", "Make the next 30–60 s part of a recording.", { job_id: { type: "string" } }, []),
   fn("set_style", "Subtitles: A = English only, C = English + Arabic tafsir.", { style: { type: "string", enum: ["A", "C"] } }, ["style"]),
-  fn("set_sound", "Default sound for new videos: studio = matched to the Alaa Al-Mizjaji reel (long hall, warm), studio2 = clean + hall, original = untouched.", { sound: { type: "string", enum: ["studio", "studio2", "original"] } }, ["sound"]),
+  fn("set_sound", "Default sound for new videos: studio = Studio 1 (long hall, warm), studio2 = clean + hall, original = untouched.", { sound: { type: "string", enum: ["studio", "studio2", "original"] } }, ["sound"]),
   fn("reply", "Answer a question or explain something. Use for anything that is not one of the actions.", { text: { type: "string" } }, ["text"]),
 ];
 const CONFIRM = new Set(["schedule_reel", "post_now", "unqueue", "set_post_time"]);

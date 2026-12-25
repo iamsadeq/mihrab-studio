@@ -97,7 +97,7 @@ PRESETS = {
 }
 # The bot's choices. "studio" is matched to a reference reel by measurement (qrm/match.py + qrm/presets/).
 SOUNDS = {
-    "studio": "Studio: matched to the Alaa Al-Mizjaji reel (long hall, warm, mono)",
+    "studio": "Studio 1: long hall, warm, mono",
     "studio2": "Studio 2: clean + hall",
     "original": "Original sound",
 }
@@ -111,7 +111,7 @@ def process(src: Path, out: Path, sound: str = "studio") -> dict:
         return {"sound": "original"}
     if sound == "studio":
         from match import match, PRESETS_DIR
-        res = match(PRESETS_DIR / "mizjaji.json", src, out, log=lambda *_: None)
+        res = match(PRESETS_DIR / "studio1.json", src, out, log=lambda *_: None)
         return {"sound": "studio", **res["result"]}
     return {"sound": sound, **enhance(src, out, sound)}
 

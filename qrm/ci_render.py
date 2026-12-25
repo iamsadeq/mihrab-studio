@@ -20,7 +20,7 @@ Formats:
 - long: the whole recording (or the chosen ayahs / windows) as a horizontal 1920x1080 YouTube video, with chapters.
 - footage: the recording's own video as the picture (up to 3 min, else its best part), text in a frosted pill.
 
-Sound (--sound, default from /settings): studio = matched to the Alaa Al-Mizjaji reel, studio2 = clean + hall,
+Sound (--sound, default from /settings): studio = Studio 1 (long hall, warm), studio2 = clean + hall,
 original = untouched. Messages go to the user who sent the recording, in the language they picked in the bot.
 """
 from __future__ import annotations

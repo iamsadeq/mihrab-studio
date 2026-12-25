@@ -38,7 +38,7 @@
 
   "sound_q": {"en": "🎙 What should I do with the sound?", "fa": "🎙 با صدا چه کنم؟", "ar": "🎙 ماذا أفعل بالصوت؟"},
   "sound_original_long": {"en": "🔈 Original (untouched)", "fa": "🔈 اصلی (بدون تغییر)", "ar": "🔈 الأصلي (دون تعديل)"},
-  "sound_studio_long": {"en": "🎙 Studio 1 (Mizjaji-style hall)", "fa": "🎙 استودیو ۱ (سالن به سبک مزجاجی)", "ar": "🎙 استوديو 1 (قاعة بأسلوب المزجاجي)"},
+  "sound_studio_long": {"en": "🎙 Studio 1", "fa": "🎙 استودیو ۱", "ar": "🎙 استوديو 1"},
   "sound_studio2_long": {"en": "🎙 Studio 2 (clean + hall)", "fa": "🎙 استودیو ۲ (تمیز + سالن)", "ar": "🎙 استوديو 2 (نقي + قاعة)"},
   "sound_original": {"en": "🔈 Original", "fa": "🔈 اصلی", "ar": "🔈 الأصلي"},
   "sound_studio": {"en": "🎙 Studio 1", "fa": "🎙 استودیو ۱", "ar": "🎙 استوديو 1"},
