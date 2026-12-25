@@ -38,6 +38,31 @@ def voiced_seconds(rec: Recording) -> float:
 
 MIN_VOICED_S = 2.0     # less voiced audio than this: nothing to identify
 MIN_SCORE = 0.35       # best candidate below this: not a recognisable recitation
+UNFINISHED_SCORE = 0.5 # a recitation that stops inside its ayah must be heard this well (stricter: less text to go by)
+UNFINISHED_WORDS = 6   # ... and over at least this many words
+
+
+def unfinished(rec: Recording, words: dict, surah: int, first: int, result: dict[int, list], voiced: float):
+    """The same candidate, taken to stop inside its last ayah (phone clips often do): the words after the last
+    clearly heard one are left out and the rest is aligned again. (result, score) or None."""
+    if not result:
+        return None
+    last = max(result)
+    heard = [w[0] for w in result[last] if w[3] >= 0.5]
+    if not heard:
+        return None
+    best = None
+    for k in range(max(heard), min(max(heard) + 3, len(words[(surah, last)]))):     # the word it stops on may be blurred
+        cut = {key: ws for key, ws in words.items() if key[0] == surah and key[1] < last}
+        cut[(surah, last)] = [w for w in words[(surah, last)] if w[0] <= k]
+        windows = follow(rec, cut, surah, first)
+        if surah not in windows:
+            continue
+        res = align_ayahs(surah, rec, windows[surah], cut, 1.0)
+        m = score_alignment(res, voiced)
+        if m["words"] >= UNFINISHED_WORDS and (best is None or m["score"] > best[1]["score"]):
+            best = (res, m)
+    return best
 
 
 def no_recitation(reason: str, voiced: float = 0.0) -> dict:
@@ -73,6 +98,12 @@ def identify(audio: Path, top: int = 6, riwayah: str = "hafs") -> dict:
         tried.append({"surah": s, "from_ayah": a, "locate_score": round(sc, 3),
                       "ayahs_found": [ayahs[0], ayahs[-1]] if ayahs else None, **m, "_result": result})
     tried.sort(key=lambda t: -t["score"])
+    if tried and tried[0]["score"] < MIN_SCORE:            # refused as it is: does it stop inside an ayah?
+        for t in tried[:3]:
+            found = unfinished(rec, words, t["surah"], t["from_ayah"], t["_result"], voiced)
+            if found and found[1]["score"] >= UNFINISHED_SCORE:
+                t.update(found[1], _result=found[0], unfinished=True)
+        tried.sort(key=lambda t: -t["score"])
     if not tried or tried[0]["score"] < MIN_SCORE:
         out = no_recitation("no Quran recitation recognised", voiced)
         out["candidates"] = [{k: v for k, v in t.items() if k != "_result"} for t in tried]

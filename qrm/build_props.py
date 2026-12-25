@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "qrm"))
 from identify import identify  # noqa: E402
 from build_quran_db import canon  # noqa: E402
+from quran_word_align.align import mushaf_words  # noqa: E402
 
 DB = json.loads((ROOT / "data" / "quran.json").read_text(encoding="utf-8"))
 CHAPTERS = json.loads((ROOT / "data" / "chapters.json").read_text(encoding="utf-8"))
@@ -130,7 +131,7 @@ def build_segments(surah: int, result: dict[int, list], duration_s: float, max_l
     for ayah in sorted(result):
         key = f"{surah}:{ayah}"
         words, number = display_words(key)
-        n_aligned = max(w for w, *_ in result[ayah])
+        n_aligned = len(mushaf_words()[(surah, ayah)])      # not the last word heard: a clip may stop inside the ayah
         if n_aligned != len(words):
             # 27:20 / 36:22: QPC writes مالي as one word, the aligner as two. Map aligned index onto display index.
             scale = len(words) / n_aligned
