@@ -9,7 +9,7 @@ from __future__ import annotations
 import json, sys
 from pathlib import Path
 from quran_word_align.align import Model, Recording, mushaf_words, follow, align_ayahs, next_words
-from quran_word_align.detect import locate
+from quran_word_align.detect import locate, heard_letters, surah_letters, _ayah_offsets
 
 def score_alignment(result: dict[int, list], voiced_s: float) -> dict:
     ws = [w for n in sorted(result) for w in result[n]]
@@ -65,6 +65,27 @@ def unfinished(rec: Recording, words: dict, surah: int, first: int, result: dict
     return best
 
 
+def start_candidates(lp, top: int) -> list[tuple[float, int, int]]:
+    """The `top` best starting places by `locate`, plus ayah 1 of the next surah for every one that runs off the end
+    of its surah. locate reads across surah ends, so when a recitation opens a surah, the last ayahs of the surah
+    before it (each followed by the same opening) can fill the whole list and push the true start out:
+    al-Fajr 1-26 was refused on 26 Dec 2026 because all six were al-Ghashiyah 21-26."""
+    cands, seen = [], set()
+    for sc, s, a in locate(lp):
+        if (s, a) not in seen:
+            seen.add((s, a))
+            cands.append((sc, s, a))
+        if len(cands) >= top:
+            break
+    heard = len(heard_letters(lp, int(60 / 0.04)))          # the stretch locate listens to
+    for sc, s, a in list(cands):
+        left = len(surah_letters(s, "hafs")) - dict(_ayah_offsets(s))[a]
+        if s < 114 and left < heard and (s + 1, 1) not in seen:
+            seen.add((s + 1, 1))
+            cands.append((sc, s + 1, 1))
+    return cands
+
+
 def no_recitation(reason: str, voiced: float = 0.0) -> dict:
     return {"voiced_s": round(voiced, 1), "best": None, "candidates": [], "result": {}, "reason": reason}
 
@@ -76,15 +97,7 @@ def identify(audio: Path, top: int = 6, riwayah: str = "hafs") -> dict:
     import numpy as np
     if float(np.max(rec.db)) < -60:
         return no_recitation("the audio is silent")
-    cands, seen = [], set()
-    for sc, s, a in locate(rec.lp):
-        key = (s, a)
-        if key in seen:
-            continue
-        seen.add(key)
-        cands.append((sc, s, a))
-        if len(cands) >= top:
-            break
+    cands = start_candidates(rec.lp, top)
     voiced = voiced_seconds(rec)
     if voiced < MIN_VOICED_S or not cands:
         return no_recitation("no recitation heard", voiced)

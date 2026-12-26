@@ -239,6 +239,8 @@ def main() -> None:
         ffmpeg("-i", str(src), "-vn", "-ac", "1", "-ar", "16000", str(wav))
         found = identify(wav)
         if not found["best"]:
+            tried = ", ".join(f"{c['surah']}:{c['from_ayah']} {c['score']}" for c in found["candidates"][:8])
+            print(f"refused: {found['reason']} | {found['voiced_s']} s of voice in {audio_s:.0f} s | tried {tried or 'nothing'}")
             ci.worker("PATCH", f"job/{args.job_id}", {"status": "no_recitation", "reason": found["reason"]})
             buttons = ([[{"text": ci.t("use_as_bg", lang), "callback_data": f"addbg:{args.job_id}"}]]
                        if job["kind"] in VIDEO_KINDS else [])
